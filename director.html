@@ -342,7 +342,7 @@ IAMNAV.draw(PAGE==="dir"?"director.html":PAGE==="prize"?"prize.html":"coach.html
 /* ---- The KPIs ----
    Two lists, switched with "Full list / Balanced": the full 15 (the KPI sheet's rows), and the
    balanced 10 - five areas, two KPIs each, so no one area carries a coach. */
-var DEFK={"ses": {"name": "Sessions delivered", "better": "Higher"}, "rev": {"name": "Revenue (AED)", "better": "Higher"}, "proj": {"name": "Projection reached (%)", "better": "Higher"}, "act": {"name": "Active clients", "better": "Higher"}, "spw": {"name": "Sessions a week per client", "better": "Higher"}, "p3": {"name": "Clients at 3+ a week (%)", "better": "Higher"}, "rpc": {"name": "Revenue per client (AED)", "better": "Higher"}, "kept": {"name": "Existing clients still with us (%)", "better": "Higher"}, "early": {"name": "Renewed by expiry + 7 days (%)", "better": "Higher"}, "conv": {"name": "Assessments converted (%)", "better": "Higher"}, "nw": {"name": "New clients", "better": "Higher"}, "canc": {"name": "Cancelled sessions (%)", "better": "Lower"}, "less": {"name": "Clients training less often", "better": "Lower"}, "up": {"name": "Clients training beyond what's paid", "better": "Lower"}, "chg": {"name": "Cancellations charged (%)", "better": "Higher"}, "ref": {"name": "Referrals", "better": "Higher"}, "prog": {"name": "Training programme phase", "better": "Higher"}, "cov": {"name": "Client coverage", "better": "Higher"}};
+var DEFK={"ses": {"name": "Sessions delivered", "better": "Higher"}, "rev": {"name": "Revenue (AED)", "better": "Higher"}, "proj": {"name": "Projection reached (%)", "better": "Higher"}, "act": {"name": "Active clients", "better": "Higher"}, "spw": {"name": "Sessions a week per client", "better": "Higher"}, "p3": {"name": "Clients at 3+ a week (%)", "better": "Higher"}, "rpc": {"name": "Revenue per client (AED)", "better": "Higher"}, "kept": {"name": "Existing clients still with us (%)", "better": "Higher"}, "early": {"name": "Renewed by expiry + 7 days (%)", "better": "Higher"}, "conv": {"name": "Assessments converted (%)", "better": "Higher"}, "nw": {"name": "New clients", "better": "Higher"}, "canc": {"name": "Cancelled sessions (%)", "better": "Lower"}, "less": {"name": "Clients training less often", "better": "Lower"}, "up": {"name": "Clients training beyond what's paid", "better": "Lower"}, "chg": {"name": "Charged sessions (%)", "better": "Higher"}, "ref": {"name": "Referrals", "better": "Higher"}, "prog": {"name": "Training programme phase", "better": "Higher"}, "cov": {"name": "Client coverage", "better": "Higher"}};
 var FULL=["ses","rev","proj","act","spw","p3","rpc","kept","early","conv","nw","canc","less","up","chg"];
 var BAL=["rev","proj","p3","less","kept","early","conv","nw","chg","ref","prog","cov"];
 var AREA={rev:"Business",proj:"Business",p3:"Client commitment",less:"Client commitment",kept:"Keeping clients",early:"Keeping clients",conv:"Growing the book",nw:"Growing the book",chg:"Standards",ref:"Growing the book",prog:"Standards",cov:"Standards"};
@@ -1022,7 +1022,7 @@ function renderGlance(cs){
 // Sessions or revenue of one coach in month p up to the day the month running has reached.
 function sameDay(c,p,k){ var rows=((D.live.periods[p]||{})[c]||{}).cl, day=D.live.cutoffDay; if(!rows||!day) return null; var t=0;
   rows.forEach(function(row){ var m=row[2]||""; for(var i=0;i<Math.min(day,m.length);i++){ var w=wOf(m[i]); t+=k==="rev"?w*(row[1]||0):w; } }); return t; }
-var SHORT={rev:"Revenue",proj:"Projection<br>reached",p3:"Clients<br>3+ a week",less:"Training<br>less often",kept:"Still<br>with us",early:"Renewed<br>before last",conv:"Assessments<br>converted",nw:"New<br>clients",chg:"Cancellations<br>charged",prog:"Programme<br>phase",cov:"Client<br>coverage"};
+var SHORT={rev:"Revenue",proj:"Projection<br>reached",p3:"Clients<br>3+ a week",less:"Training<br>less often",kept:"Still<br>with us",early:"Renewed<br>by expiry",conv:"Assessments<br>converted",nw:"New<br>clients",chg:"Charged<br>sessions",prog:"Programme<br>phase",cov:"Client<br>coverage"};
 
 /* ---- 1+1 talking points ----
    For one coach over a reviewed block: what is going well (near the top of the team on a KPI,
@@ -1139,7 +1139,7 @@ function renderScoreRows(rows,A,ks,pk){
   Array.prototype.forEach.call($("sPick").querySelectorAll("input"),function(b){ b.addEventListener("change",function(){ pick()[+b.getAttribute("data-i")]=b.checked; save(); render(); }); });
   $("sNote").innerHTML="Score: for each KPI ticked below, the coaches with a figure are placed against each other over the stretch: the best gets 100 points, the lowest 0, a tie counts half. "+
     (list==="bal"?"The points are averaged within each area, then the five areas are averaged, so every area weighs the same. ":"The average of the KPIs' points. ")+
-    "Hover a score for each KPI's points. Rates are worked out over the whole stretch, counts are totals. Rates built on a few cases (assessments converted, renewed by expiry + 7 days, still with us, cancellations charged, clients at 3+ a week) are ranked with "+FAIR_N+" extra cases at the team's rate, so 1 of 1 does not beat 4 of 5; the tables show the real figure. "+
+    "Hover a score for each KPI's points. Rates are worked out over the whole stretch, counts are totals. Rates built on a few cases (assessments converted, renewed by expiry + 7 days, still with us, charged sessions, clients at 3+ a week) are ranked with "+FAIR_N+" extra cases at the team's rate, so 1 of 1 does not beat 4 of 5; the tables show the real figure. "+
     "Every window runs to date, the month running included. Beat their own results before = more KPIs better than worse against the same coach over the same stretch one period earlier, to the same day (sessions, revenue and new clients); rates as they stand.";
   return rows;
 }
@@ -1150,7 +1150,7 @@ function defs(){
     "Active clients: on the Clients file at the month's end. Existing clients still with us: of the clients with the coach the day before the month (or the quarter, or the stretch) began, how many are still clients at its end, each client counted once (inside the grace period counts as still with us). "+
     "Renewed by expiry + 7 days: of the renewals bought in the month, how many were bought before the package before expired or within 7 days after. Assessments converted: from the assessment tracker. "+
     "New clients: New packages in the Clients file. Cancelled: (cancelled + charged) ÷ (trained, charged included, + cancelled). Training less often: clients at half their usual sessions a week or less over the month (or the quarter), against their own average over the 3 months before it. "+
-    "Beyond what's paid: clients who trained in the month past every session paid for by its end. Cancellations charged: sessions typed 1 on a yellow cell ÷ (those + the 0s). A 0 is any cancellation not charged, with notice or not: the sheet cannot tell them apart, so this is the share of all cancellations that were charged. "+
+    "Beyond what's paid: clients who trained in the month past every session paid for by its end. Charged sessions: sessions typed 1 on a yellow cell ÷ (those + the 0s). A 0 is any cancellation not charged, with notice or not: the sheet cannot tell them apart, so this is the share of all cancellations that were charged. "+
     "Training programme phase: the score (1-6) for the coach's programme design; blank until it is recorded. Team median: all coaches lined up on the KPI, the one in the middle.";
 }
 
@@ -1256,7 +1256,7 @@ var PZ_BEST={p3:100,kept:100,early:100,conv:100,chg:100,less:0,prog:6};
 var PZ_MAX=48;   // a quarter: 3 months x (10 KPIs at 1 point + referrals up to 6); client coverage comes on top
 var REF_PTS=2, REF_CAP=6;   // referrals: 2 points for each referred client who bought, up to 6 a month
 // The names on the coaches' KPI sheet.
-var PZ_NAME={rev:"Revenue (AED)",proj:"Projection reached (%)",p3:"Clients at 3+ a week (%)",less:"Clients training less often",kept:"Existing clients still with us (%)",early:"Renewed by expiry + 7 days (%)",conv:"Assessments converted (%)",nw:"New clients",chg:"Charged Session (%)",ref:"Referrals",prog:"Training programme score",cov:"Client coverage"};
+var PZ_NAME={rev:"Revenue (AED)",proj:"Projection reached (%)",p3:"Clients at 3+ a week (%)",less:"Clients training less often",kept:"Existing clients still with us (%)",early:"Renewed by expiry + 7 days (%)",conv:"Assessments converted (%)",nw:"New clients",chg:"Charged sessions (%)",ref:"Referrals",prog:"Training programme score",cov:"Client coverage"};
 var pzQ="";
 function qOf(p){ return p.slice(0,4)+"-Q"+(Math.floor((+p.slice(5,7)-1)/3)+1); }
 function qMonths(q){ var y=q.slice(0,4), n=+q.slice(6); return [1,2,3].map(function(i){ var m=(n-1)*3+i; return y+"-"+(m<10?"0":"")+m; }); }
