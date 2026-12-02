@@ -514,6 +514,13 @@ check("sheet names", ["Oct 2026", "Sept 2026", "October 2026", " October 2022", 
     guardProjections(Q, { now: "2026-12", today: 21, todayIso: "2026-12-21", lock: lk });
     addNewBusiness(Q, { "2026-12": { K: ["new client"] } }, (n) => String(n).toLowerCase().trim());
     check("new and returning clients count towards the projection, forgotten ones don't", [v.pk.got, v.pk.ng, v.pk.nn], [6000, 1500, 1]);
+    // Covered clients: sessions on orange (cover) cells on a row neither projected nor new count too;
+    // the same orange on a projected client's row is already in got.
+    v.cl.push(["Covered client", 250, "1.1.", "o.o."], ["Covered elsewhere", 250, "11", ".."]);
+    v.cl[0][3] = "o";
+    guardProjections(Q, { now: "2026-12", today: 22, todayIso: "2026-12-22", lock: lk });
+    addNewBusiness(Q, { "2026-12": { K: ["new client"] } }, (n) => String(n).toLowerCase().trim());
+    check("covered clients count towards the projection like new ones", [v.pk.got, v.pk.ng, v.pk.gc, v.pk.nc], [6000, 1500, 500, 1]);
   }
 }
 

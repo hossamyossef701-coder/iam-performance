@@ -63,7 +63,7 @@ const ORDER = (env.FETCH_STRATEGIES || "badger,od,odkey,spshares,zip,rest,browse
 
 if (!SHARE_URL || !PASS) { console.error("SHARE_URL and DATA_PASSPHRASE secrets must both be set."); process.exit(2); }
 const L = makeLogger(SHARE_URL);
-console.log("refresh build 2026-11-21b (projection check: projected clients + new and returning clients)");  // proves which version the job is running
+console.log("refresh build 2026-12-02 (projection check: projected clients + new, returning and covered clients)");  // proves which version the job is running
 
 // One typed character of difference, so "Shayla" finds "Shyla".
 function near(a, b) {
@@ -441,6 +441,7 @@ async function main() {
       // New and returning clients count towards the projection check (projection reached KPI).
       addNewBusiness(periods, ov.fresh, nameKey);
       { const t = []; for (const p of Object.keys(ov.fresh || {}).sort()) for (const c of Object.keys(ov.fresh[p])) { const v = periods[p][c]; if (v && v.pk && v.pk.nn) t.push(`${p} ${c} ${v.pk.nn} (${v.pk.ng} AED)`); } if (t.length) L.log("New and returning clients added to the projection check: " + t.join(", ")); }
+      { const t = []; for (const p of Object.keys(periods).sort()) for (const c of Object.keys(periods[p])) { const v = periods[p][c]; if (v && v.pk && v.pk.nc) t.push(`${p} ${c} ${v.pk.nc} (${v.pk.gc} AED)`); } if (t.length) L.log("Covered clients added to the projection check: " + t.join(", ")); }
       // Converted on the Assessments tab but no package in the Clients file around that month:
       // the conversion counts, the new client does not, until the package is logged.
       ov.convNoPk = convWithoutPackage(assessRows, clientsInner, now);

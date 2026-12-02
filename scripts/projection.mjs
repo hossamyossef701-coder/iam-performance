@@ -95,6 +95,7 @@ function projectedClients(v, lk, ov) {
 // = sheet name keys) added to each coach-month's check: ng = their revenue, nn = how many. Only
 // clients not projected on the 3rd. A client counts once even if two rows carry the name.
 export function addNewBusiness(periods, fresh, nameKey) {
+  const newRows = new Map();
   for (const p of Object.keys(fresh || {})) for (const c of Object.keys(fresh[p])) {
     const v = periods[p] && periods[p][c]; if (!v || !v.pk) continue;
     const want = new Set(fresh[p][c]), pc = v.pk.pcKeys || {};
@@ -104,9 +105,29 @@ export function addNewBusiness(periods, fresh, nameKey) {
       const r = row[5] != null ? row[5] : (row[1] || 0) * [...(row[2] || "")].reduce((a, ch) => a + wOf(ch), 0);
       ng += r || 0; if (!seen.has(nk)) { seen.add(nk); nn++; }
     }
-    v.pk.ng = Math.round(ng); v.pk.nn = nn;
+    v.pk.ng = Math.round(ng); v.pk.nn = nn; newRows.set(v, seen);
   }
+  addCover(periods, newRows, nameKey);
   for (const p of Object.keys(periods)) for (const v of Object.values(periods[p])) if (v.pk) delete v.pk.pcKeys;
+}
+
+// Covered clients (cover cannot be planned on the 3rd): sessions typed on an orange (cover) cell
+// on rows for clients neither projected on the 3rd nor counted as new or returning. gc = their
+// revenue (those sessions x the row's price), nc = how many clients. They count towards the
+// projection check like new and returning clients.
+export function addCover(periods, newRows = new Map(), nameKey = (n) => String(n || "").toLowerCase().trim()) {
+  for (const p of Object.keys(periods)) for (const v of Object.values(periods[p])) {
+    if (!v || !v.pk) continue;
+    const pc = v.pk.pcKeys || {}, nw = newRows.get(v) || new Set();
+    let gc = 0; const who = new Set();
+    for (const row of v.cl || []) {
+      const k = row[3]; if (!k || pc[key(row[0])] || nw.has(nameKey(row[0]))) continue;
+      const m = row[2] || ""; let w = 0;
+      for (let i = 0; i < Math.min(m.length, k.length); i++) if (k[i] === "o") w += wOf(m[i]);
+      if (w > 0) { gc += w * (row[1] || 0); who.add(nameKey(row[0])); }
+    }
+    v.pk.gc = Math.round(gc); v.pk.nc = who.size;
+  }
 }
 
 // lock: { "2026-11": { coach: { ps, pr, at, late, pc: { client: AED } } } }; overrides: { "2026-11": { coach: { mode, ps, pr, why, at } } }
