@@ -521,6 +521,11 @@ check("sheet names", ["Oct 2026", "Sept 2026", "October 2026", " October 2022", 
     guardProjections(Q, { now: "2026-12", today: 22, todayIso: "2026-12-22", lock: lk });
     addNewBusiness(Q, { "2026-12": { K: ["new client"] } }, (n) => String(n).toLowerCase().trim());
     check("covered clients count towards the projection like new ones", [v.pk.got, v.pk.ng, v.pk.gc, v.pk.nc], [6000, 1500, 500, 1]);
+    // A sheet that moves the package size out of the name ("Lisa (24)" -> "Lisa" + a Package
+    // column) still matches a projection locked under the old name.
+    const Q2 = { "2026-12": { H: { s: 3, r: 951, cl: [["Lisa Roberts", 317, "1..", null, 2540, 317], ["Heather", 317, "11.", null, 3487, 634]] } } };
+    guardProjections(Q2, { now: "2026-12", today: 10, todayIso: "2026-12-10", lock: { "2026-12": { H: { pc: { "lisa roberts 24": 2540, "heather 24": 3487 }, s: 0, r: 6027 } } } });
+    check("a locked name with its package size matches the clean name", [Q2["2026-12"].H.pk.n, Q2["2026-12"].H.pk.got], [2, 951]);
   }
 }
 

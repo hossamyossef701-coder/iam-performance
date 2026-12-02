@@ -42,7 +42,7 @@ const SAFE_WORDS = new Set(("commitment committment client clients name names cu
   "notes note weekly schedule data report salary lost bs cm bn ded extra tot min max sum rate income pt i am performance " +
   "sheet consolidated vs hours time type status month year and the of to from with in on at by is are no yes new old " +
   "mon tue wed thu fri sat sun monday tuesday wednesday thursday friday saturday sunday " +
-  "jan feb mar apr may jun jul aug sep sept oct nov dec projected projection projections aed").split(" "));
+  "jan feb mar apr may jun jul aug sep sept oct nov dec projected projection projections aed package packages size").split(" "));
 function safeLabel(t) {
   if (!t || t.length > 46) return null;
   const words = t.toLowerCase().split(/[^a-z%]+/).filter((w) => w && w !== "%");

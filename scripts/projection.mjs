@@ -20,7 +20,12 @@ export const PROJ_FROM = "2026-11";        // the first month coaches set projec
 export const LOCK_DAY = 3;
 
 const prevP = (p, n) => { let y = +p.slice(0, 4), m = +p.slice(5, 7) - n; while (m < 1) { m += 12; y--; } while (m > 12) { m -= 12; y++; } return y + "-" + String(m).padStart(2, "0"); };
-const key = (n) => String(n || "").toLowerCase().replace(/[^a-z0-9؀-ۿ]+/g, " ").trim();
+// A client's key: package notes in brackets ("Lisa Roberts (24)") and a package size typed after
+// the name are dropped, so a sheet that moves the size into its own Package column still matches
+// a projection locked under the old name. Older locks keep keys like "lisa roberts 24": the same
+// trimming is applied to them when they are read (byKey).
+const key = (n) => String(n || "").toLowerCase().replace(/\([^)]*\)/g, " ").replace(/[^a-z0-9؀-ۿ]+/g, " ").trim().replace(/(\s\d+)+$/, "");
+const byKey = (pc) => { const o = {}; for (const k of Object.keys(pc || {})) { const kk = key(k); o[kk] = Math.round(((o[kk] || 0) + pc[k]) * 100) / 100; } return o; };
 const wOf = (ch) => (ch === "1" || ch === "x" ? 1 : ch === "h" ? 0.5 : ch >= "2" && ch <= "9" ? +ch : 0);
 
 // The usual dip: across every coach-month on the sheets (the coach steady for the 3 months before),
@@ -75,7 +80,7 @@ function clientProj(v) {
 // count as new clients, not against the projection). own: their projection (or the figure the
 // Fitness Director set); got: those clients' revenue; n / of: clients found on the sheet / projected.
 function projectedClients(v, lk, ov) {
-  const pc = (lk && lk.pc) || clientProj(v), keys = Object.keys(pc);
+  const pc = (lk && lk.pc) ? byKey(lk.pc) : clientProj(v), keys = Object.keys(pc);
   let own = keys.reduce((a, k) => a + pc[k], 0);
   if (ov && ov.mode === "set" && ov.pr != null) own = ov.pr;
   if (!(own > 0)) return null;
