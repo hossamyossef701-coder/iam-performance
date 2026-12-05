@@ -277,6 +277,13 @@ body.v-dir .tiles{grid-template-columns:repeat(6,1fr);}
     <div class="card-b" id="pjB" style="padding-top:4px"></div>
   </div>
 
+  <div class="card section" id="tkCard" style="display:none">
+    <div class="card-h"><div><div class="k">KPIs · the team</div><div class="t" id="tkT"></div></div>
+      <span class="seg sm" id="segTk"></span></div>
+    <div class="scroll"><table class="kt" id="tkTbl"></table></div>
+    <div class="card-b" style="padding-top:6px"><p class="note" id="tkNote"></p></div>
+  </div>
+
   <div class="card section" id="kCard">
     <div class="card-h"><div><div class="k" id="kK">1+1 numbers</div><div class="t" id="kT"></div></div>
       <span class="seg sm" id="segList"></span><span class="seg sm" id="segSpan"></span><button class="copyb" id="btnCopy">Copy</button></div>
@@ -649,7 +656,7 @@ function tile(k,v,sub,lead,small){ return '<div class="tile'+(lead?" lead":"")+'
 function segs(){
   $("segList").innerHTML=""; $("segList").style.display="none";
   var seg=function(cur){ return SPANS.map(function(x){ return '<button data-v="'+x[0]+'"'+(x[0]===cur?' class="on"':"")+">"+spanName(x)+"</button>"; }).join(""); };
-  $("segSpan").innerHTML=seg(span); $("segTiles").innerHTML=seg(tspan); $("segWin").innerHTML=seg(win); $("segGlance").innerHTML=seg(span); $("segBusy").innerHTML=seg(bspan); $("segChart").innerHTML=seg(cspan); $("segRS").innerHTML=seg(rspan);
+  $("segSpan").innerHTML=seg(span); $("segTiles").innerHTML=seg(tspan); $("segWin").innerHTML=seg(win); $("segGlance").innerHTML=seg(span); $("segTk").innerHTML=seg(span); $("segBusy").innerHTML=seg(bspan); $("segChart").innerHTML=seg(cspan); $("segRS").innerHTML=seg(rspan);
   Array.prototype.forEach.call($("segBasis").children,function(x){ x.classList.toggle("on",x.getAttribute("data-v")===basis); });
 }
 function nameCell(k){
@@ -665,6 +672,7 @@ function render(){
   $("stamp").innerHTML="Read "+new Date(D.ov?D.ov.generated:D.live.generated).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"})+"";
   var team=sel==="";
   $("one").style.display=team?"none":""; $("btnNames").style.display=team?"":"none"; $("scoreCard").style.display=team?"":"none";
+  $("tkCard").style.display=team&&PAGE!=="dir"?"":"none";
   if(team||PAGE==="dir") $("pjCard").style.display="none";
   $("h1").textContent=PAGE==="dir"?"Fitness":team?"The team":sel;
   $("legBefore").textContent="better than "+cutLab(cmpBlock(reviewed(),span));
@@ -778,8 +786,60 @@ function renderOne(){
   who(c); room(c); renderTalking(c); renderSl(c);
 }
 
+/* The 12 KPIs for the team as one, block by block, the way a coach's own table reads: counts
+   added up (referrals and coverage points too), rates over the whole team (all numerators over
+   all denominators, as the Summary and the Team row of the score), the programme phase as the
+   team median. Coloured against the same stretch one period earlier, to the same day when the
+   block holds the month running. */
+var TEAM_ADD={ref:1,cov:1};
+function teamV(b,k){
+  var cs=teamOf(b.ms);
+  if(PCT[k]){ var n=0, d=0; cs.forEach(function(c){ var q=parts(c,b.ms,k); if(q){ n+=q.n; d+=q.d; } }); return d?n/d*100:null; }
+  if(SUM[k]||TEAM_ADD[k]){ var t=0, any=false; cs.forEach(function(c){ var v=agg(c,b.ms,k); if(v!=null){ t+=v; any=true; } }); return any?t:null; }
+  return medianB(b,k);
+}
+function teamMoveV(k,b,pb){
+  var run=running(b);
+  if(k==="proj") return run?null:pjScore(rnd("proj",teamV(b,"projA")),rnd("proj",teamV(b,"proj")));
+  if(!run||PCT[k]) return move(k,teamV(b,k),teamV(pb,k));
+  if((k==="rev"||k==="nw")&&pb.cut) return move(k,toDay(null,b,k),toDay(null,pb,k));
+  return null;
+}
+function teamStateV(k){
+  var r=reviewed(span), s=[r]; while(s.length<(span==="y"||span==="Y"?3:13)) s.unshift(block(prevEnd(s[0],span),span));
+  var last=teamMoveV(k,r,cmpBlock(r,span)); if(last==null) return {last:null,run:0};
+  var mv=[]; for(var j=1;j<s.length-1;j++) mv.push(k==="proj"?pjScore(rnd("proj",teamV(s[j],"projA")),rnd("proj",teamV(s[j],"proj"))):move(k,teamV(s[j],k),teamV(s[j-1],k)));
+  var run=1; for(var i=mv.length-1;i>=0&&mv[i]===last;i--) run++;
+  return {last:last,run:run};
+}
+function teamTip(b,k){
+  var cs=teamOf(b.ms);
+  if(PCT[k]){ var n=0, d=0; cs.forEach(function(c){ var q=parts(c,b.ms,k); if(q){ n+=q.n; d+=q.d; } }); if(!d) return "";
+    return k==="proj"?"the team's clients brought in "+C.full(Math.round(n))+" AED against "+C.full(Math.round(d))+" projected":k==="p3"?"a monthly average across the team, "+cs.length+" coaches":C.full(Math.round(n))+" of "+C.full(Math.round(d))+" across "+cs.length+" coaches"; }
+  if(SUM[k]||TEAM_ADD[k]) return "added up over "+cs.length+" coaches";
+  return "the team median of "+cs.length+" coaches";
+}
+function renderTeamKpis(){
+  var ks=KEYS(), n=NCOL[span], bs=blocks(n), r=reviewed();
+  if(bs[bs.length-1].part&&span!=="m"&&span!=="y") bs=blocks(n+1);
+  $("tkT").textContent=bs[0].lab+" to "+bs[bs.length-1].lab+(span==="m"?"":" · totals over the stretch");
+  var head='<thead><tr><th class="l">KPI</th>'+bs.map(function(b){ return '<th class="'+(b.lab===r.lab?"sel":"")+'">'+b.lab+(b.part?"*":"")+"</th>"; }).join("")+'<th class="sep">Trend</th></tr></thead>';
+  var body=ks.map(function(k){
+    var cells=bs.map(function(b){
+      var v=teamV(b,k), cls="m"+(b.lab===r.lab?" sel":"")+(b.part?" p":"");
+      var mv=teamMoveV(k,b,cmpBlock(b,span)); if(mv===1) cls+=" g"; else if(mv===-1) cls+=" r"; else if(mv===0) cls+=" s";
+      var t=teamTip(b,k);
+      return '<td class="'+cls+'"'+(t?' title="'+esc(t)+'"':"")+">"+show(k,v)+"</td>";
+    }).join("");
+    return "<tr>"+nameCell(k).replace('<span class="bw">','<span class="bw">'+(PCT[k]?"whole team · ":(SUM[k]||TEAM_ADD[k])?"team total · ":"team median · "))+cells+'<td class="tr sep">'+trendTxt(teamStateV(k))+"</td></tr>";
+  }).join("");
+  $("tkTbl").innerHTML=head+"<tbody>"+body+"</tbody>";
+  $("tkNote").textContent="The team as one: counts added up, rates over all the team's clients together, the programme phase as the median; coaches who left count in the months they worked. Colours compare each column with the same stretch one period earlier; the column running is compared to the same day for revenue and new clients, rates as they stand, the rest once the month ends. * = still running. Hover a cell for what it is made of.";
+}
+
 function renderTeam(){
   var cs=coaches(), r=reviewed(), pb=cmpBlock(r,span), ks=KEYS(), tr=reviewed(tspan);
+  renderTeamKpis();
   var ncS=0, ncA=0; cs.forEach(function(c){ tr.ms.forEach(function(p){ var o=val(c,p); if(o.nc!=null){ ncS+=o.nc; ncA+=o.ncAED||0; } }); });
   var tot=function(k){ var t=0, any=false; teamOf(tr.ms).forEach(function(c){ var q=parts(c,tr.ms,k); if(q){ t+=q.n; any=true; } }); return any?t:null; };
   var endM=tr.ms[tr.ms.length-1];
@@ -1556,6 +1616,7 @@ C.unlock(function(d,pw){
   $("segSpan").addEventListener("click",function(e){ var v=e.target.getAttribute&&e.target.getAttribute("data-v"); if(v){ span=v; save(); render(); } });
   $("segWin").addEventListener("click",function(e){ var v=e.target.getAttribute&&e.target.getAttribute("data-v"); if(v){ win=v; save(); render(); } });
   $("segBusy").addEventListener("click",function(e){ var v=e.target.getAttribute&&e.target.getAttribute("data-v"); if(v){ bspan=v; save(); render(); } });
+  $("segTk").addEventListener("click",function(e){ var v=e.target.getAttribute&&e.target.getAttribute("data-v"); if(v){ span=v; save(); render(); } });
   $("segGlance").addEventListener("click",function(e){ var v=e.target.getAttribute&&e.target.getAttribute("data-v"); if(v){ span=v; save(); render(); } });
   $("segBasis").addEventListener("click",function(e){ var v=e.target.getAttribute&&e.target.getAttribute("data-v"); if(v&&v!==basis){ basis=v; cache={}; save(); render(); } });
   $("segBmode").addEventListener("click",function(e){ var v=e.target.getAttribute&&e.target.getAttribute("data-v"); if(v){ bmode=v; save(); renderBusy(); } });
