@@ -15,6 +15,7 @@ import { buildClientsModel } from "./clients-model.mjs";
 import { buildOverview, convWithoutPackage, nameKey } from "./join.mjs";
 import { colourFamily } from "./parse.mjs";
 import { guardProjections, addNewBusiness } from "./projection.mjs";
+import { buildProgramScores } from "./programs.mjs";
 
 const COLOUR_NAME = { r: "red (last session)", g: "green (first session)", y: "yellow (charged)", o: "orange (cover)", b: "blue (assessment)", p: "purple (rewarded)" };
 const colourLog = {};
@@ -63,7 +64,7 @@ const ORDER = (env.FETCH_STRATEGIES || "badger,od,odkey,spshares,zip,rest,browse
 
 if (!SHARE_URL || !PASS) { console.error("SHARE_URL and DATA_PASSPHRASE secrets must both be set."); process.exit(2); }
 const L = makeLogger(SHARE_URL);
-console.log("refresh build 2026-12-02 (projection check: projected clients + new, returning and covered clients)");  // proves which version the job is running
+console.log("refresh build 2026-12-06 (training programme score)");  // proves which version the job is running
 
 // One typed character of difference, so "Shayla" finds "Shyla".
 function near(a, b) {
@@ -188,7 +189,7 @@ function dayTotals(cl) {
 
 async function rekey() {
   if (!OLD_PASS || OLD_PASS === PASS) return;
-  for (const name of ["history.enc.json", "proj-lock.enc.json", "proj-override.enc.json", "prize-settings.enc.json"]) {
+  for (const name of ["history.enc.json", "proj-lock.enc.json", "proj-override.enc.json", "prize-settings.enc.json", "prog-log.enc.json"]) {
     const fp = path.join(OUT, name); if (!fs.existsSync(fp)) continue;
     const e = JSON.parse(fs.readFileSync(fp, "utf8"));
     try { await decryptJSON(e, PASS); continue; } catch {}          // already under the new passphrase
@@ -522,9 +523,33 @@ async function main() {
   //    where things stand now, so the file is always rewritten and the timestamp always moves.
   //    Without this, "Refresh now" would finish having changed nothing the dashboard can see,
   //    which is indistinguishable from the read having failed.
+  // 5. Training programmes: the coaches' programme files, on their own link. Never stops the run.
+  //    Only counts go to the log (it is public); tab and client names stay in the DATA file.
+  let prog = null, progReport = null;
+  const PROG_URL = (env.PROGRAMS_SHARE_URL || "").trim();
+  if (!PROG_URL) L.log("No PROGRAMS_SHARE_URL secret, so training programmes were not read.");
+  else {
+    const LP = makeLogger(PROG_URL);
+    try {
+      LP.log("Training programmes:");
+      const { files: pf } = await fetchWorkbooks(PROG_URL, ORDER, LP);
+      const readEnc = async (name) => { try { return await decryptJSON(JSON.parse(fs.readFileSync(path.join(OUT, name), "utf8")), PASS); } catch { return null; } };
+      const known = [...new Set(Object.values(periods).flatMap((o) => Object.keys(o)))];
+      const r = buildProgramScores({ files: pf, periods, now, today, state: await readEnc("prog-log.enc.json"), nowIso: new Date().toISOString(), known });
+      if (r.changed) { fs.writeFileSync(path.join(OUT, "prog-log.enc.json"), JSON.stringify(await encryptJSON(r.state, PASS))); LP.log("  prog-log.enc.json written"); }
+      prog = r.scores; progReport = r.report;
+      for (const f of r.report.files) LP.log(`  ${f.fileCoach}${f.coach && f.coach !== f.fileCoach ? " -> " + f.coach : ""}: ${f.ignored ? "not used (" + f.ignored + ")" : f.tabs + " client tabs, " + f.matched + " matched, " + f.unmatched.length + " not matched, " + f.broken.length + " unreadable"}`);
+      const cur = r.scores[now] || {};
+      LP.log("  " + now + ": " + (Object.keys(cur).map((c) => `${c} ${cur[c].pct == null ? "-" : Math.round(cur[c].pct) + "%"} (${cur[c].n})`).join(", ") || "no scored sessions yet"));
+    } catch (e) {
+      LP.log("  the training programmes could not be read: " + LP.redact(String(e.plain || e.message)).split("\n")[0]);
+      progReport = { error: LP.redact(String(e.plain || e.message)).split("\n")[0].replace(/SHARE_URL/g, "PROGRAMS_SHARE_URL") };
+    }
+  }
+
   const FORCED = env.FORCE_WRITE === "1" || env.GITHUB_EVENT_NAME === "workflow_dispatch";
   const livePath = path.join(OUT, "live.enc.json");
-  const digest = crypto.createHash("sha256").update(JSON.stringify({ periods, report, assess, skipped: skipped.map((f) => f.name) })).digest("hex");
+  const digest = crypto.createHash("sha256").update(JSON.stringify({ periods, report, assess, prog, skipped: skipped.map((f) => f.name) })).digest("hex");
   if (fs.existsSync(livePath)) {
     try {
       const prev = await decryptJSON(JSON.parse(fs.readFileSync(livePath, "utf8")), PASS);
@@ -536,7 +561,7 @@ async function main() {
     } catch { L.log("Previous live.enc.json could not be read (new passphrase?) - rewriting."); }
   }
   const live = { v: 1, generated: new Date().toISOString(), digest, strategy, liveFrom: LIVE_FROM, cutoffDay: today, cutoffPeriod: now,
-                 periods, files: report, assess, assessReport,
+                 periods, files: report, assess, assessReport, prog, progReport,
                  skipped: skipped.map((f) => ({ name: f.name, folder: f.folder || null })) };
   fs.writeFileSync(livePath, JSON.stringify(await encryptJSON(live, PASS)));
   L.log("live.enc.json written");

@@ -6,6 +6,7 @@ import { parseCoachSheet, sheetNameToPeriod, colourFamily, salaryLost } from "./
 import { parseAssessments, monthToPeriod } from "./assess.mjs";
 import { buildOverview, convWithoutPackage } from "./join.mjs";
 import { guardProjections, addNewBusiness } from "./projection.mjs";
+import { parseProgramSheet, matchTabs, coachFor, updateLog, scoreCoachMonth, coachFromProgramFile } from "./programs.mjs";
 
 const W = 48;
 const row = (pairs) => { const r = Array(W).fill(null); for (const [i, v] of pairs) r[i] = v; return r; };
@@ -548,5 +549,42 @@ if (failures) { console.error(`\n${failures} self-test(s) failed - refusing to p
   const prz = fs.existsSync(path.join(root, "prize.html")) ? fs.readFileSync(path.join(root, "prize.html"), "utf8") : null;
   if (prz !== coach) { console.error("FAIL: prize.html differs from coach.html - copy coach.html over it (cp coach.html prize.html)"); process.exit(1); }
   console.log("ok  prize.html matches coach.html");
+}
+/* 11. Training programmes: reading a tab by its labels, matching it to a client, and scoring. */
+{
+  const W = (n) => ["W" + n + " Load", "W" + n + " Reps"];
+  const tab = [
+    [null, null, null, "I AM TRAINING PROGRAM"], [],
+    ["Client Name:", null, "Mariam Ismail", null, null, null, "Specific Goal:", null, "Strength"],
+    ["Training Type:", null, null, null, null, null, "Frequency:", null, "3 Days / Week / Parallel"],
+    ["Injuries / Limitations:", null, "None"], [], [], [], [],
+    [null, null, null, "CYCLE 1 A"],
+    ["Start Date:", 46258, "Weeks:", 12, "Days/Wk:", 3, "Notes:"],
+    ["Day", "Category", "Exercise", "Notes", null, null, "Sets", ...W(1), ...W(2)],
+    ["Tuesday", null, null, null, null, null, null, true, null, true, null],
+    [null, "Core", "Plank", null, null, null, 3, 0, 30, 0, 0],
+    [null, "Hip", "Squat", null, null, null, 3, 16, 8, null, null],
+    ["Thursday", null, null, null, null, null, null, true, null, false, null],
+    [null, "Pull", "Row", null, null, null, 3, 10, 8, 12, 8],
+  ];
+  const t = parseProgramSheet(tab, "Mariam Ismail");
+  // Tuesday W1 ticked with loads = logged; Tuesday W2 ticked, nothing filled = not logged;
+  // Thursday W1 ticked = logged; Thursday W2 has loads but no tick = not logged.
+  check("programme tab read by its labels", [t.logged, t.blocks[0].start, t.blocks[0].weeks, !!t.goal, !!t.freq, !!t.inj], [2, "2026-08-24", 12, true, true, true]);
+  check("template copies are skipped", parseProgramSheet(tab, "Copy of Original").skip, "template");
+  check("coach from a programme file name", [coachFromProgramFile("Client Programs - Andrew.xlsx"), coachFor("Sheilla", ["Shyla", "Sue"]), coachFor("Lara", ["Dilara", "Kartik"])], ["Andrew", "Shyla", "Dilara"]);
+  const m = matchTabs([{ tab: "A. ISTATIEH", blocks: [] }, { tab: "Jryki Ivars", blocks: [] }, { tab: "Sir Majed", name: "Majed Al Deeb", blocks: [] }, { tab: "Nobody", blocks: [] }],
+    ["Ahmad Istatieh (24)", "Jyrki Ivars", "Majed Al Deeb (12)", "Basil Istatieh"]);
+  check("tabs matched to clients, typos and initials included", [m.names[m.tabOf[0]], m.names[m.tabOf[1]], m.names[m.tabOf[2]], m.unmatched.map((u) => u.tab)], ["Ahmad Istatieh (24)", "Jyrki Ivars", "Majed Al Deeb (12)", ["Nobody"]]);
+  // Logging: first read on 1 Dec (2 logged), then 3 on 3 Dec at 10:00 UTC, 4 on 9 Dec.
+  let s = updateLog(null, "K", [{ tab: "Mariam Ismail", logged: 2, blocks: [] }], "2026-12-01T06:00:00.000Z").state;
+  s = updateLog(s, "K", [{ tab: "Mariam Ismail", logged: 3, blocks: [] }], "2026-12-03T10:00:00.000Z").state;
+  s = updateLog(s, "K", [{ tab: "Mariam Ismail", logged: 4, blocks: [] }], "2026-12-09T10:00:00.000Z").state;
+  const tabs = [{ ...t, blocks: [{ ...t.blocks[0], start: "2026-11-01" }] }];
+  const all = [["2026-10-01"], ["2026-12-02"], ["2026-12-05"]].map(([d]) => ({ client: "mariam ismail", name: "Mariam Ismail", date: d }));
+  const r = scoreCoachMonth({ all, work: ["2026-12-02", "2026-12-03", "2026-12-05", "2026-12-06"], month: "2026-12", tabs, match: { byClient: { "mariam ismail": 0 }, names: {} }, log: s, coach: "K", nowIso: "2026-12-10T00:00:00.000Z" });
+  // 2 Dec: logged by the 3 Dec read, before the end of the next working day (3 Dec) = 100.
+  // 5 Dec: logged on the 9 Dec read, after the end of 6 Dec = 40 (current + setup only).
+  check("programme score: logged on time, then late", [r.n, Math.round(r.pct)], [2, 70]);
 }
 console.log("\nAll layout self-tests passed.");

@@ -62,6 +62,7 @@ jobs:
           FINANCE_PASSPHRASE: ${{ secrets.FINANCE_PASSPHRASE }}
           CEO_PASSPHRASE: ${{ secrets.CEO_PASSPHRASE }}
           HEADCOACH_PASSPHRASE: ${{ secrets.HEADCOACH_PASSPHRASE }}
+          PROGRAMS_SHARE_URL: ${{ secrets.PROGRAMS_SHARE_URL }}
         run: node scripts/refresh.mjs
 
       - name: Save changes
@@ -78,6 +79,7 @@ jobs:
           [ -f proj-lock.enc.json ] && git add proj-lock.enc.json || true
           [ -f proj-override.enc.json ] && git add proj-override.enc.json || true
           [ -f prize-settings.enc.json ] && git add prize-settings.enc.json || true
+          [ -f prog-log.enc.json ] && git add prog-log.enc.json || true
           if git diff --cached --quiet; then
             echo "Nothing new to save."
           else
