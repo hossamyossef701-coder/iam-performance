@@ -314,6 +314,9 @@ async function main() {
       // projected AED (null: the sheet has no projection columns), revenue]. Names as the coach typed
       // them; this file is encrypted with the Performance passphrase like everything in it.
       if (r.people && r.people.length && t.p >= CL_FROM) bucket[coach].cl = r.people.map((x) => [x.n, x.p, x.m, x.k, x.pp ?? null, x.r ?? null]);
+      // dd: older months (from Jun 2024) keep only the team's sessions and revenue per day, no
+      // names, so the 10-day report on Finance and Overview can compare with earlier years.
+      else if (r.people && r.people.length && t.p >= "2024-06") bucket[coach].dd = dayTotals(r.people.map((x) => [x.n, x.p, x.m]));
       // How many day cells carried each colour: printed below, so a coach's own shades can be checked.
       if (r.colours && t.p >= CL_FROM) { const cc = colourLog[coach] || (colourLog[coach] = {}); for (const [k, v] of Object.entries(r.colours)) {
         // "other" is itself a tally by fill colour; the rest are counts.
@@ -510,7 +513,7 @@ async function main() {
         const o = {}; for (const k of AUD_KEYS) if (v[k] !== undefined) o[k] = v[k];
         // Sessions and revenue per day of the month (no client names), so the comparisons "to the
         // same day" read the same as on Team Performance.
-        if (v.cl) o.dd = dayTotals(v.cl);
+        if (v.cl) o.dd = dayTotals(v.cl); else if (v.dd) o.dd = v.dd;
         (per[p] || (per[p] = {}))[c] = o;
       }
       const H = histPlain ? { HIST: histPlain.HIST || {}, SEED: histPlain.SEED || {} } : { HIST: {}, SEED: {} };
