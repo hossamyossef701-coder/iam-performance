@@ -35,10 +35,10 @@ body{background:var(--ground);color:var(--ink);font-family:var(--f-display);font
   background-image:radial-gradient(ellipse 90% 46% at 50% -8%,rgba(239,105,29,.085),transparent 62%);}
 .wrap{max-width:1300px;margin:0 auto;padding:26px 20px 70px;}
 /* One page, three views (scripts/selftest.mjs keeps finance.html and overview.html identical to
-   this file): Performance shows everything; Finance the coaches' numbers only; Overview the
-   coaches' numbers and the projection. The file name picks the view. */
-body.v-ceo #deep,
-body.v-fin #proj,body.v-fin #deep,
+   this file): Performance shows everything; Finance and Overview show the same thing (the
+   coaches' numbers, assessments and the projection), each behind its own passphrase. The file
+   name picks the view. */
+body.v-ceo #deep,body.v-fin #deep,
 body.v-load #app>*:not(#deep),body.v-load #gate .gate-note,
 body.v-ceo #coveragePanel,body.v-fin #coveragePanel,body.v-ceo #note,body.v-fin #note,body.v-ceo #coachPanel,body.v-fin #coachPanel{display:none !important;}
 @media(max-width:640px){.wrap{padding:18px 14px 50px;}}
@@ -908,7 +908,7 @@ function renderProj(p){
   var t=projTeam(p);
   if(!t.any){
     // The Overview page is only this panel, so it says why it is empty rather than vanish.
-    if(PAGE==="ceo"||PAGE==="full"){ el.style.display=""; el.innerHTML='<div class="proj-head"><span class="k">Projection \u00b7 '+label(p)+'</span>'+(PAGE==="full"?panelSeg("segProj",ui.pspan):"")+'</div><div class="proj-foot">No projection was set '+(isV(p)?"in these months":"for this month")+". The coaches' sheets carry it from Nov 2026.</div>"; return; }
+    if(PAGE==="ceo"||PAGE==="fin"||PAGE==="full"){ el.style.display=""; el.innerHTML='<div class="proj-head"><span class="k">Projection \u00b7 '+label(p)+'</span>'+(PAGE==="full"?panelSeg("segProj",ui.pspan):"")+'</div><div class="proj-foot">No projection was set '+(isV(p)?"in these months":"for this month")+". The coaches' sheets carry it from Nov 2026.</div>"; return; }
     el.style.display="none"; el.innerHTML=""; return;
   }
   el.style.display="";
@@ -1413,7 +1413,7 @@ function renderTiles(p){
      d:cmp(now.s,was&&was.s,false,fmtSess)+(now.spd==null?"":'<span class="d flat">'+now.spd.toFixed(1)+" a day over "+daysUsed(p)+" days</span>")},
     {k:"Team revenue AED", v:fmtInt(now.r), d:cmp(now.r,was&&was.r,false,fmtInt), lead:true},
     {k:"Rate / session", v:fmtRate(now.rate), d:cmp(now.rate,was&&was.rate,false,fmtRate)},
-    PAGE==="fin"?null:{k:"Assessments", v:now.a==null?"—":fmtInt(now.a),
+    {k:"Assessments", v:now.a==null?"—":fmtInt(now.a),
      d:(now.conv==null?"":'<span class="d '+(was&&was.conv!=null?(now.conv>=was.conv?"up":"down"):"flat")+'">'+now.conv.toFixed(0)+"% converted</span>")},
     {k:"Cancelled", v:now.x==null?"—":fmtInt(now.x),
      d:(now.cpc==null?"":'<span class="d '+(was&&was.cpc!=null?(now.cpc<=was.cpc?"up":"down"):"flat")+'">'+now.cpc.toFixed(1)+"% of booked</span>")}
@@ -1435,10 +1435,7 @@ function attCell(att){
     '<span class="att-pct '+(over?"over":"under")+'">'+att.toFixed(0)+"%</span></span>";
 }
 
-var COLS=PAGE==="fin"
-  ? [{k:"coach",t:"Coach"},{k:"sessions",t:"Sessions"},{k:"spd",t:"Sessions / day"},{k:"rate",t:"Rate / session"},
-     {k:"revenue",t:"Revenue AED"},{k:"share",t:"Share of revenue"},{k:"cancelled",t:"Cancelled"},{k:"cpc",t:"Cancelled %"}]
-  : [{k:"coach",t:"Coach"},{k:"sessions",t:"Sessions"},{k:"spd",t:"Sessions / day"},{k:"rate",t:"Rate / session"},
+var COLS=[{k:"coach",t:"Coach"},{k:"sessions",t:"Sessions"},{k:"spd",t:"Sessions / day"},{k:"rate",t:"Rate / session"},
      {k:"revenue",t:"Revenue AED"},{k:"cancelled",t:"Cancelled"},{k:"cpc",t:"Cancelled %"},{k:"assess",t:"Assessments"},{k:"conv",t:"Converted"},{k:"attain",t:"Even share"}];
 // A coach's share of the team's revenue in the window, and the change in points against the comparison.
 function shareCell(now,was){
@@ -1563,7 +1560,7 @@ function render(){
     });
   });
   renderTiles(p);
-  if(PAGE!=="fin") renderProj(projKey(p));
+  renderProj(projKey(p));
   renderOvPanel();
   if(PAGE==="full"||PAGE==="load") renderDeep(keyFor(ui.dspan));
 }

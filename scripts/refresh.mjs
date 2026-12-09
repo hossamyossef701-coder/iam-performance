@@ -487,32 +487,35 @@ async function main() {
     }
   } else L.log("The Clients file was not read, so the Overview and Coach review pages were not updated.");
 
-  // 3b. The Finance and Overview pages, each with its own passphrase and only what it shows:
-  //     coach totals by month (sessions, revenue, cancelled; Overview also the projection). No
-  //     client names, no file report. Without the secret, that file is simply not written.
+  // 3b. The Finance and Overview pages, each with its own passphrase and only what it shows.
+  //     Both show the same thing: coach totals by month (sessions, revenue, cancelled, the
+  //     projection) and the assessment counts. No client names, no file report. Without the
+  //     secret, that file is simply not written. Each passphrase opens its own page only.
   let histPlain = null;
   try { histPlain = env.HISTORY_JSON && env.HISTORY_JSON.trim() ? JSON.parse(env.HISTORY_JSON) : await decryptJSON(JSON.parse(fs.readFileSync(path.join(OUT, "history.enc.json"), "utf8")), PASS); } catch {}
   const AUD = [
-    { file: "finance.enc.json", pass: (env.FINANCE_PASSPHRASE || "").trim(), keys: ["s", "r", "x", "ms", "mr", "mx", "md"] },
-    { file: "ceo.enc.json", pass: (env.CEO_PASSPHRASE || "").trim(), keys: ["s", "r", "x", "ms", "mr", "mx", "md", "ps", "pr", "pm", "ps0", "pr0", "pg"] },
+    { file: "finance.enc.json", secret: "FINANCE_PASSPHRASE", pass: (env.FINANCE_PASSPHRASE || "").trim() },
+    { file: "ceo.enc.json", secret: "CEO_PASSPHRASE", pass: (env.CEO_PASSPHRASE || "").trim() },
   ];
+  const AUD_KEYS = ["s", "r", "x", "ms", "mr", "mx", "md", "ps", "pr", "pm", "ps0", "pr0", "pg"];
+  if (AUD[0].pass && AUD[0].pass === AUD[1].pass) console.log("::warning title=Same passphrase::FINANCE_PASSPHRASE and CEO_PASSPHRASE are the same, so either opens both Finance and Overview - give each its own.");
   const writeAudience = async (onlyMissing) => {
     for (const a of AUD) {
-      if (!a.pass) { L.log(`No ${a.file === "finance.enc.json" ? "FINANCE" : "CEO"}_PASSPHRASE secret, so ${a.file} was not written.`); continue; }
+      if (!a.pass) { L.log(`No ${a.secret} secret, so ${a.file} was not written.`); continue; }
       if (a.pass === PASS) { console.log(`::warning title=Same passphrase::${a.file} would use the Performance passphrase - give it its own, so it opens that page only.`); continue; }
       const fp = path.join(OUT, a.file);
       if (onlyMissing && fs.existsSync(fp)) continue;
       const per = {};
       for (const [p, cs] of Object.entries(periods)) for (const [c, v] of Object.entries(cs)) {
-        const o = {}; for (const k of a.keys) if (v[k] !== undefined) o[k] = v[k];
+        const o = {}; for (const k of AUD_KEYS) if (v[k] !== undefined) o[k] = v[k];
         // Sessions and revenue per day of the month (no client names), so the comparisons "to the
         // same day" read the same as on Team Performance.
         if (v.cl) o.dd = dayTotals(v.cl);
         (per[p] || (per[p] = {}))[c] = o;
       }
       const H = histPlain ? { HIST: histPlain.HIST || {}, SEED: histPlain.SEED || {} } : { HIST: {}, SEED: {} };
-      // Overview also carries the assessment counts per coach and month (no names), for its coach table.
-      const extra = a.file === "ceo.enc.json" && assess ? { assess } : {};
+      // The assessment counts per coach and month (no names), for the tiles and the coach table.
+      const extra = assess ? { assess } : {};
       fs.writeFileSync(fp, JSON.stringify(await encryptJSON({ hist: H, live: { v: 1, generated: new Date().toISOString(), cutoffDay: today, cutoffPeriod: now, periods: per, ...extra } }, a.pass)));
       L.log(`${a.file} written`);
     }
