@@ -114,6 +114,13 @@ tfoot td:first-child{background:var(--panel-2);}
 .att-mark{position:absolute;top:-3px;bottom:-3px;width:1px;left:50%;background:var(--ink-faint);opacity:.9;}
 .att-pct{min-width:46px;font-size:12.5px;}
 .att-pct.over{color:var(--up);} .att-pct.under{color:var(--down);}
+/* 10-day report (Finance and Overview only): each third of the month by session date. */
+#tenday{display:none;}
+body.v-fin #tenday,body.v-ceo #tenday{display:block;}
+.td-tbl{min-width:560px;} .td-tbl.td-pat{min-width:0;}
+.td-tbl td.best{color:var(--accent-2);font-weight:600;}
+.td-tbl tr.avg td{border-top:1px solid var(--line);background:var(--panel-2);font-weight:600;}
+.td-sub{font-family:var(--f-mono);font-size:9.5px;letter-spacing:.17em;text-transform:uppercase;color:var(--ink-faint);margin:14px 0 4px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;}
 /* projection: what each coach set at the start of the month, and how much of it is reached */
 .proj{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r);padding:14px 16px 10px;margin:16px 0;position:relative;overflow:hidden;}
 .proj::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:linear-gradient(180deg,var(--accent),var(--accent-2));}
@@ -371,6 +378,7 @@ body.notes .dnote{display:block;}
   </div>
 
   <div class="proj" id="proj" style="display:none"></div>
+  <div class="proj" id="tenday"></div>
   <details class="coaches" id="ovPanel" style="display:none">
     <summary>Projection changes <span class="dim">· after you have talked to the coach</span></summary>
     <div class="ovp">
@@ -456,7 +464,7 @@ if(PAGE!=="load") drawNav();
 var DIRECTOR="Hossam";
 var MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 var PASS=null, LIVE=null, HIST=null, DATA={}, PERIODS=[];
-var ui={month:null, span:"1", from:null, compare:"pace", scope:"all", basis:"mtd", sort:"revenue", dir:-1, pspan:"1", dspan:"1"};
+var ui={month:null, span:"1", from:null, compare:"pace", scope:"all", basis:"mtd", sort:"revenue", dir:-1, pspan:"1", dspan:"1", tdm:"s"};
 // Per-coach switches. Ivan starts outside the even-share figure because his sessions are
 // counted differently; everyone else is in by default.
 var COACH_KEY="iamreport:coaches";
@@ -473,14 +481,14 @@ function setPref(c,k,v){
   savePrefs();
 }
 try{ var sv=JSON.parse(localStorage.getItem(UI_KEY)||"{}");
-  ["compare","scope","basis","sort","span","from","pspan","dspan"].forEach(function(k){ if(sv[k]) ui[k]=sv[k]; });
+  ["compare","scope","basis","sort","span","from","pspan","dspan","tdm"].forEach(function(k){ if(sv[k]) ui[k]=sv[k]; });
   // The old rolling windows become the to-date ones: 3 months -> quarter to date, 6 -> half-year.
   ["span","pspan","dspan"].forEach(function(k){ if(ui[k]==="3") ui[k]="qtd"; if(ui[k]==="6") ui[k]="htd"; });
   // With or without the Fitness Director: one switch shared by every page.
   var shared=localStorage.getItem("iam:scope"); if(shared==="team"||shared==="all") ui.scope=shared;
   if(sv.dir) ui.dir=sv.dir;
 }catch(e){}
-function saveUi(){ try{ localStorage.setItem(UI_KEY,JSON.stringify({compare:ui.compare,scope:ui.scope,basis:ui.basis,sort:ui.sort,dir:ui.dir,span:ui.span,from:ui.from,pspan:ui.pspan,dspan:ui.dspan})); localStorage.setItem("iam:scope",ui.scope); }catch(e){} }
+function saveUi(){ try{ localStorage.setItem(UI_KEY,JSON.stringify({compare:ui.compare,scope:ui.scope,basis:ui.basis,sort:ui.sort,dir:ui.dir,span:ui.span,from:ui.from,pspan:ui.pspan,dspan:ui.dspan,tdm:ui.tdm})); localStorage.setItem("iam:scope",ui.scope); }catch(e){} }
 function cfg(){ try{ return JSON.parse(localStorage.getItem(CFG_KEY)||"{}"); }catch(e){ return {}; } }
 function setStat(id,t,c){ var e=document.getElementById(id); if(e){ e.className="status "+(c||""); e.textContent=t; } }
 
@@ -1403,6 +1411,74 @@ function delta(now,was,invert){
   return '<span class="d '+cls+'">'+(pct>0?"+":"")+pct.toFixed(0)+"%</span>";
 }
 
+/* ---------- 10-day report (Finance and Overview) ----------
+   Each month in thirds: days 1-10, 11-20, 21 to the end, by the date of the session, so what
+   is logged on the 11th never moves the first ten days. A third shows once the read that
+   produced the figures ran after it ended (the read on the 11th closes 1-10). Months before
+   Jun 2024 are left out of the averages, as everywhere else. */
+var TD_FROM="2024-06", TD_NAMES=["1–10","11–20","21–end"];
+function tdBounds(q){ var n=monthDays(q); return [[1,10],[11,20],[21,n]]; }
+// A coach's sessions and revenue per day of month q: the day totals (dd) on Finance and
+// Overview's own files, or the client rows when the page was opened with the master passphrase.
+function tdDays(q,c){
+  var cell=LIVE&&LIVE.periods&&LIVE.periods[q]&&LIVE.periods[q][c]; if(!cell) return null;
+  if(cell.dd) return cell.dd;
+  if(!cell.cl) return null;
+  var w=function(ch){ return ch==="1"||ch==="x"?1:ch==="h"?0.5:(ch>="2"&&ch<="9")?+ch:0; }, ss=[], rr=[];
+  cell.cl.forEach(function(row){ var m=row[2]||""; for(var i=0;i<m.length;i++){ var x=w(m[i]); if(!x) continue; ss[i]=(ss[i]||0)+x; rr[i]=(rr[i]||0)+x*(row[1]||0); } });
+  return [ss,rr];
+}
+// Is third k of month q over, as of the read the figures come from?
+function tdDone(q,k){
+  var cp=LIVE&&LIVE.cutoffPeriod, cd=LIVE&&LIVE.cutoffDay; if(!cp||!cd) return q<currentPeriod();
+  if(q<cp) return true; if(q>cp) return false;
+  return cd>tdBounds(q)[k][1];
+}
+// The team's three thirds for month q: [{s,r,d}] with null for a third not over yet; null when
+// the month has no day-by-day rows.
+function tdMonth(q){
+  var cs=Object.keys((LIVE&&LIVE.periods&&LIVE.periods[q])||{}).filter(inScope), any=false;
+  var b=tdBounds(q), out=b.map(function(x){ return {s:0,r:0,d:x[1]-x[0]+1}; });
+  cs.forEach(function(c){ var dd=tdDays(q,c); if(!dd) return; any=true;
+    b.forEach(function(x,k){ for(var i=x[0]-1;i<x[1];i++){ out[k].s+=(dd[0]&&dd[0][i])||0; out[k].r+=(dd[1]&&dd[1][i])||0; } }); });
+  if(!any) return null;
+  return out.map(function(t,k){ return tdDone(q,k)?t:null; });
+}
+function tdPct(now,was){ if(now==null||was==null||!was) return '<span class="dim">—</span>'; var v=(now-was)/Math.abs(was)*100, cls=Math.abs(v)<0.5?"flat":v>0?"up":"down"; return '<span class="d '+cls+'" style="display:inline;font-size:12.5px;">'+(v>0?"+":"")+v.toFixed(0)+"%</span>"; }
+function renderTen(q){
+  var el=document.getElementById("tenday"); if(!el) return;
+  if((PAGE!=="fin"&&PAGE!=="ceo")||!q||!LIVE||!LIVE.periods){ el.innerHTML=""; return; }
+  var all=Object.keys(LIVE.periods).filter(function(m){ return m>=TD_FROM; }).sort();
+  var cache={}; function M(m){ return m in cache?cache[m]:(cache[m]=tdMonth(m)); }
+  var cur=M(q), ly=M(prevP(q,12));
+  var same=all.filter(function(m){ return m<q&&m.slice(5)===q.slice(5); });
+  var avg=[0,1,2].map(function(k){ var s=0,r=0,n=0; same.forEach(function(m){ var t=M(m); if(t&&t[k]){ s+=t[k].s; r+=t[k].r; n++; } }); return n?{s:s/n,r:r/n,n:n}:null; });
+  var h='<div class="proj-head"><span class="k">10 days · '+label(q)+'</span></div>';
+  h+='<div class="scroll"><table class="td-tbl"><thead><tr><th></th><th>Sessions</th><th>Revenue AED</th><th>Rate / session</th>'+
+     '<th>Sessions vs '+label(prevP(q,12))+'</th><th>Revenue vs '+label(prevP(q,12))+'</th>'+
+     '<th>Sessions vs '+MONTHS[+q.slice(5)-1]+' avg'+(avg[0]?" ("+avg[0].n+")":"")+'</th><th>Revenue vs '+MONTHS[+q.slice(5)-1]+' avg</th></tr></thead><tbody>';
+  [0,1,2].forEach(function(k){
+    var t=cur&&cur[k], l=ly&&ly[k], a=avg[k];
+    h+="<tr><td>"+TD_NAMES[k]+"</td><td>"+(t?fmtSess(t.s):"—")+"</td><td>"+(t?fmtInt(t.r):"—")+"</td><td>"+(t&&t.s?fmtInt(t.r/t.s):"—")+"</td>"+
+       "<td>"+tdPct(t&&t.s,l&&l.s)+"</td><td>"+tdPct(t&&t.r,l&&l.r)+"</td><td>"+tdPct(t&&t.s,a&&a.s)+"</td><td>"+tdPct(t&&t.r,a&&a.r)+"</td></tr>";
+  });
+  h+="</tbody></table></div>";
+  // The pattern: each month since Jun 2024, a day's average in each third; the strongest third marked.
+  var key=ui.tdm==="r"?"r":"s", fmt=key==="r"?fmtInt:function(v){ return v.toFixed(1); };
+  var rows=all.filter(function(m){ return m<=q; }).reverse().map(function(m){ return [m,M(m)]; }).filter(function(x){ return x[1]&&x[1].some(Boolean); });
+  h+='<div class="td-sub"><span>'+(key==="r"?"Revenue AED":"Sessions")+' a day · since '+label(TD_FROM)+'</span><span class="seg sm" id="segTd"><button type="button" data-v="s"'+(key==="s"?' class="on"':"")+'>Sessions</button><button type="button" data-v="r"'+(key==="r"?' class="on"':"")+'>Revenue</button></span></div>';
+  h+='<div class="scroll" style="max-height:340px;overflow-y:auto;"><table class="td-tbl td-pat"><thead><tr><th></th><th>'+TD_NAMES.join("</th><th>")+"</th></tr></thead><tbody>";
+  var tot=[[0,0],[0,0],[0,0]];
+  rows.forEach(function(x){
+    var v=x[1].map(function(t){ return t?t[key]/t.d:null; }), full=v.every(function(y){ return y!=null; }), mx=full?Math.max.apply(null,v):null;
+    if(full) v.forEach(function(y,k){ tot[k][0]+=y; tot[k][1]++; });
+    h+="<tr><td>"+label(x[0])+"</td>"+v.map(function(y){ return "<td"+(full&&y===mx?' class="best"':"")+">"+(y==null?"—":fmt(y))+"</td>"; }).join("")+"</tr>";
+  });
+  var av=tot.map(function(t){ return t[1]?t[0]/t[1]:null; }), amx=Math.max.apply(null,av.filter(function(y){ return y!=null; }));
+  h+='</tbody><tfoot><tr class="avg"><td>Average</td>'+av.map(function(y){ return "<td"+(y!=null&&y===amx?' class="best"':"")+">"+(y==null?"—":fmt(y))+"</td>"; }).join("")+"</tr></tfoot></table></div>";
+  el.innerHTML=h;
+}
+
 /* ---------- rendering ---------- */
 function renderTiles(p){
   var now=teamTotals(p,false), was=(ui.compare==="none")?null:teamTotals(p,true);
@@ -1463,7 +1539,7 @@ function render(){
     : ("Whole month \u00b7 includes bookings ahead");
 
   var list=coachesIn(p);
-  if(!list.length){ tbl.innerHTML=""; empty.style.display=""; renderTiles(p); renderProj(projKey(p)); renderDeep(keyFor(ui.dspan)); return; }
+  if(!list.length){ tbl.innerHTML=""; empty.style.display=""; renderTiles(p); renderProj(projKey(p)); renderTen(rangeTo(p)); renderDeep(keyFor(ui.dspan)); return; }
   empty.style.display="none";
 
   var team=teamTotals(p,false);
@@ -1561,6 +1637,7 @@ function render(){
   });
   renderTiles(p);
   renderProj(projKey(p));
+  renderTen(rangeTo(p));
   renderOvPanel();
   if(PAGE==="full"||PAGE==="load") renderDeep(keyFor(ui.dspan));
 }
@@ -1928,6 +2005,7 @@ unlock().then(function(){
   document.getElementById("selMonth").addEventListener("change",function(e){ ui.month=e.target.value; fillMonths(); render(); });
   document.getElementById("selSpan").addEventListener("change",function(e){ ui.span=e.target.value; saveUi(); fillMonths(); render(); });
   // The panels' own windows.
+  document.getElementById("tenday").addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#segTd button"); if(b){ ui.tdm=b.getAttribute("data-v"); saveUi(); renderTen(rangeTo(viewKey())); } });
   document.getElementById("proj").addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#segProj button"); if(b){ ui.pspan=b.getAttribute("data-v"); saveUi(); renderProj(projKey(viewKey())); } });
   document.getElementById("deep").addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#segDeep button"); if(b){ ui.dspan=b.getAttribute("data-v"); saveUi(); renderDeep(keyFor(ui.dspan)); } });
   document.getElementById("selFrom").addEventListener("change",function(e){ ui.from=e.target.value; saveUi(); render(); });
