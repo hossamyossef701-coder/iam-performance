@@ -266,7 +266,7 @@ body.v-dir .tiles{grid-template-columns:repeat(6,1fr);}
       </div>
     </div>
     <div class="card section">
-      <div class="card-h"><div><div class="k">Lost commission</div><div class="t">Commission lost to sessions cancelled without charge</div></div><span class="unit">AED</span></div>
+      <div class="card-h"><div><div class="k">Lost commission</div><div class="t" id="slT">Commission lost to sessions cancelled without charge</div></div><span class="seg sm" id="segSl"></span></div>
       <div class="scroll"><table class="kt" id="slTbl"></table></div>
       <div class="card-b" style="padding-top:6px"><p class="note" id="slNote"></p></div>
     </div>
@@ -303,11 +303,6 @@ body.v-dir .tiles{grid-template-columns:repeat(6,1fr);}
     <div class="card section" id="slCard" style="display:none">
       <div class="card-h"><div><div class="k" id="slK">Lost commission</div><div class="t">Commission lost to sessions cancelled without charge</div></div><span class="unit" id="slU"></span></div>
       <div class="card-b" id="slB" style="padding-top:4px"></div>
-    </div>
-    <div class="card section" id="progCard" style="display:none">
-      <div class="card-h"><div><div class="k" id="progK">Training programmes</div><div class="t" id="progT"></div></div><span class="unit" id="progU"></span></div>
-      <div class="scroll"><table class="kt" id="progTbl"></table></div>
-      <div class="card-b" style="padding-top:6px"><p class="note" id="progNote"></p></div>
     </div>
     <div class="card section" id="sandCard">
       <div class="card-h"><div><div class="k">1+1 talking points</div><div class="t" id="sandT"></div></div><span class="unit">open and close on what's going well</span></div>
@@ -490,8 +485,9 @@ function val(c,p){
   // The training programme score (from Dec 2026): each scored session out of 100 (programme on
   // file as the gate, logged on time 60, programme current 25, setup complete 15), averaged.
   // Nov and Dec 2026: 0 for everyone (the score starts in Jan 2027).
-  var pg=live.prog&&live.prog[p]&&live.prog[p][c];
-  if(pg&&pg.n) put("prog",pg.pts/100,pg.n,Math.round(pg.pct)+"% over "+pg.n+" session"+(pg.n===1?"":"s")+": logged on time "+pg.counts.logged+", programme current "+pg.counts.current+", setup complete "+pg.counts.setup+(pg.counts.noTab?", no programme "+pg.counts.noTab:"")+(pg.pending?" · "+pg.pending+" still in time to log":"")+(p<"2027-01"?" · trial month, not counted":""));
+  // Only once the head coach has confirmed it on the Head coach page: the score as confirmed.
+  var pg=live.prog&&live.prog[p]&&live.prog[p][c], ok=pg&&pg.ok;
+  if(ok&&ok.n) put("prog",ok.pts/100,ok.n,Math.round(ok.pct)+"% over "+ok.n+" session"+(ok.n===1?"":"s")+" · confirmed "+(ok.at||"")+(p<"2027-01"?" · trial month, not counted":""));
   // Client coverage: points entered on the Prize tab, only in a month with leave or cover -
   // up to 2 for the coach on leave, 1 for the covering coach's report.
   var cv=PZ_SET.cover&&PZ_SET.cover[p]&&PZ_SET.cover[p][c];
@@ -661,7 +657,7 @@ function tile(k,v,sub,lead,small){ return '<div class="tile'+(lead?" lead":"")+'
 function segs(){
   $("segList").innerHTML=""; $("segList").style.display="none";
   var seg=function(cur){ return SPANS.map(function(x){ return '<button data-v="'+x[0]+'"'+(x[0]===cur?' class="on"':"")+">"+spanName(x)+"</button>"; }).join(""); };
-  $("segSpan").innerHTML=seg(span); $("segTiles").innerHTML=seg(tspan); $("segWin").innerHTML=seg(win); $("segGlance").innerHTML=seg(span); $("segTk").innerHTML=seg(span); $("segBusy").innerHTML=seg(bspan); $("segChart").innerHTML=seg(cspan); $("segRS").innerHTML=seg(rspan);
+  $("segSpan").innerHTML=seg(span); $("segTiles").innerHTML=seg(tspan); $("segWin").innerHTML=seg(win); $("segGlance").innerHTML=seg(span); $("segTk").innerHTML=seg(span); $("segBusy").innerHTML=seg(bspan); $("segSl").innerHTML=seg(slspan); $("segChart").innerHTML=seg(cspan); $("segRS").innerHTML=seg(rspan);
   Array.prototype.forEach.call($("segBasis").children,function(x){ x.classList.toggle("on",x.getAttribute("data-v")===basis); });
 }
 function nameCell(k){
@@ -687,8 +683,8 @@ function render(){
 
 /* Salary lost, from the coach sheets: the commission had no session been cancelled without charge,
    minus the commission earned (sl, AED); slm = the month's salary block is missing a CM figure. */
-function slOf(c){
-  var ps=Object.keys(D.live.periods).sort(), np=now(), rows=[], tot=0, fin=0, nf=0;
+function slOf(c,ms){
+  var ps=(ms||Object.keys(D.live.periods)).slice().sort(), np=now(), rows=[], tot=0, fin=0, nf=0;
   ps.forEach(function(p){ var x=(D.live.periods[p]||{})[c]; if(!x||(x.sl==null&&!x.slm)) return;
     var part=p===np; rows.push({p:p,v:x.sl,miss:!!x.slm,part:part});
     if(x.sl!=null){ tot+=x.sl; if(!part){ fin+=x.sl; nf++; } } });
@@ -698,11 +694,11 @@ function slOf(c){
 }
 function slSpan(o){ return o.from===o.to?C.label(o.from):C.label(o.from,o.from.slice(0,4)===o.to.slice(0,4))+" – "+C.label(o.to); }
 function renderSl(c){
-  var o=slOf(c), card=$("slCard");
+  var b=reviewed(), o=slOf(c,b.ms), card=$("slCard");
   if(!o){ card.style.display="none"; return; }
   card.style.display="";
   $("slK").textContent="Lost commission · "+c;
-  $("slU").textContent=slSpan(o)+" · "+o.n+" month"+(o.n>1?"s":"");
+  $("slU").textContent=b.lab+(b.part&&b.ms.indexOf(now())>=0?" so far":"")+" · "+o.n+" month"+(o.n>1?"s":"");
   var max=Math.max.apply(null,o.rows.map(function(r){ return r.v||0; }).concat([1]));
   $("slB").innerHTML='<div class="sl-sum"><b>'+C.full(Math.round(o.tot))+' AED</b><span>in total'+(o.now?", "+C.label(o.now.p,true)+" so far included":"")+(o.avg!=null?" · "+C.full(Math.round(o.avg))+" a month on average":"")+"</span></div>"+
     o.rows.slice().reverse().map(function(r){
@@ -711,22 +707,23 @@ function renderSl(c){
     }).join("");
 }
 function renderSlDir(){
-  var np=now(), rows=[];
+  var np=now(), rows=[], sb=block(month,slspan);
+  $("slT").textContent=sb.lab+(sb.ms.indexOf(np)>=0?" so far":"")+" · commission lost to sessions cancelled without charge";
   Object.keys(D.live.periods).forEach(function(p){ Object.keys(D.live.periods[p]).forEach(function(c){ if(rows.indexOf(c)<0) rows.push(c); }); });
-  rows=rows.map(function(c){ var o=slOf(c); return o?{c:c,o:o}:null; }).filter(Boolean);
+  rows=rows.map(function(c){ var o=slOf(c,sb.ms); return o?{c:c,o:o}:null; }).filter(Boolean);
   rows.sort(function(a,b){ if(a.c==="Ivan") return 1; if(b.c==="Ivan") return -1; return b.o.tot-a.o.tot; });
   // The team total covers the months most coaches have (the first month most sheets carry the
   // line), so one sheet that has it for longer does not stretch the team figure.
   var starts={}; rows.forEach(function(r){ starts[r.o.from]=(starts[r.o.from]||0)+1; });
   var tFrom=Object.keys(starts).sort(function(a,b){ return starts[b]-starts[a]||(a<b?-1:1); })[0], T=0, TN=0;
-  rows.forEach(function(r){ r.o.rows.forEach(function(x){ if(x.p>=tFrom&&x.v!=null) T+=x.v; }); TN+=r.o.now&&r.o.now.v!=null?r.o.now.v:0; });
-  var nowLab=C.label(np,true)+" so far";
-  $("slTbl").innerHTML='<thead><tr><th class="l">Coach</th><th class="l">Months</th><th>Total</th><th>A month on average</th><th>'+nowLab+"</th></tr></thead><tbody>"+
+  rows.forEach(function(r){ r.o.rows.forEach(function(x){ if(x.p>=tFrom&&x.v!=null) T+=x.v; }); });
+  var inNow=sb.ms.indexOf(np)>=0, nowLab=C.label(np,true)+" so far";
+  $("slTbl").innerHTML='<thead><tr><th class="l">Coach</th><th class="l">Months</th><th>Total</th><th>A month on average</th></tr></thead><tbody>'+
     rows.map(function(r){ var o=r.o;
       return '<tr><td class="l">'+esc(r.c)+'</td><td class="l">'+slSpan(o)+' <span class="dim">· '+o.n+(o.miss?", "+o.miss+" not on the sheet":"")+"</span></td>"+
-        '<td class="v'+(o.tot>0?" tot":"")+'">'+C.full(Math.round(o.tot))+'</td><td class="v">'+(o.avg!=null?C.full(Math.round(o.avg)):"—")+'</td><td class="v">'+(o.now?(o.now.v!=null?C.full(o.now.v):"—"):'<span class="dim">—</span>')+"</td></tr>"; }).join("")+
-    (rows.length?'<tr class="team"><td class="l">Team</td><td class="l">'+slSpan({from:tFrom,to:np})+'</td><td class="v tot">'+C.full(Math.round(T))+'</td><td></td><td class="v">'+C.full(Math.round(TN))+"</td></tr>":"")+"</tbody>";
-  $("slNote").textContent=rows.length?"Commission had no session been cancelled without charge, minus the commission earned, from each coach sheet's salary block. Totals include "+nowLab+". — = a CM figure missing on the sheet.":"No coach sheet has a Salary Lost line yet.";
+        '<td class="v'+(o.tot>0?" tot":"")+'">'+C.full(Math.round(o.tot))+'</td><td class="v">'+(o.avg!=null?C.full(Math.round(o.avg)):"—")+"</td></tr>"; }).join("")+
+    (rows.length?'<tr class="team"><td class="l">Team</td><td class="l">'+slSpan({from:tFrom,to:sb.ms[sb.ms.length-1]})+'</td><td class="v tot">'+C.full(Math.round(T))+"</td><td></td></tr>":"")+"</tbody>";
+  $("slNote").textContent=rows.length?"Commission had no session been cancelled without charge, minus the commission earned, from each coach sheet's salary block."+(inNow?" Totals include "+nowLab+".":"")+" — = a CM figure missing on the sheet.":"No coach sheet has a Salary Lost line in "+sb.lab+".";
 }
 /* The coach's projection for the month chosen at the top: sessions (and revenue) against what
    they projected, with the pace mark - the same bar as on Team Performance. Month running: to date,
@@ -788,7 +785,7 @@ function renderOne(){
   bindRows();
   $("kNote").innerHTML="Copy "+r.lab+" puts its "+ks.length+" numbers on the clipboard in the "+"KPI sheet's order: on the KPI sheet's Log tab click the month's first number cell and paste (they go across the row). "+
     "Colours compare each column with the same stretch one period earlier (for the lower-is-better rows a drop is green); the column running is compared to the same day. * = still running. Hover a cell for what it is made of.<br>"+defs();
-  who(c); room(c); renderTalking(c); renderSl(c); renderProg(c);
+  who(c); room(c); renderTalking(c); renderSl(c);
 }
 
 /* The 12 KPIs for the team as one, block by block, the way a coach's own table reads: counts
@@ -824,24 +821,6 @@ function teamTip(b,k){
   if(SUM[k]||TEAM_ADD[k]) return "added up over "+cs.length+" coaches";
   return "the team median of "+cs.length+" coaches";
 }
-/* The coach's programme check for the month chosen: client by client, what was scored and why,
-   then the tabs that could not be matched to a client. */
-function renderProg(c){
-  var card=$("progCard"), P=(D.live.prog||{})[month], x=P&&P[c], rep=D.live.progReport, f=rep&&rep.files?rep.files.filter(function(r){ return r.coach===c&&!r.ignored; })[0]:null;
-  if(!x&&!f){ card.style.display="none"; return; }
-  card.style.display="";
-  $("progK").textContent="Training programmes · "+c;
-  $("progT").textContent=C.label(month)+(month===now()?" so far":"")+(month<"2027-01"?" · trial month, not counted":"");
-  $("progU").textContent=x&&x.pct!=null?Math.round(x.pct)+"% over "+x.n+" sessions":"";
-  var rows=x?x.rows.slice().sort(function(a,b){ return (a.n?a.pts/a.n:101)-(b.n?b.pts/b.n:101)||a.client.localeCompare(b.client); }):[];
-  var why=function(r){ var t=[]; if(r.noTab) t.push(r.noTab+" without a programme tab"); if(r.late) t.push(r.late+" not logged on time"); if(r.old) t.push(r.old+" on a programme past its weeks or with no start date"); if(r.setup&&r.setup.length&&r.n) t.push("setup: "+r.setup.join(", ")); if(r.grace) t.push(r.grace+" in the first 14 days"); if(r.pend) t.push(r.pend+" still in time to log"); return t.join(" · "); };
-  $("progTbl").innerHTML='<thead><tr><th class="l">Client</th><th class="l">Programme tab</th><th>Sessions scored</th><th>Score</th><th class="l">What cost points</th></tr></thead><tbody>'+
-    (rows.length?rows.map(function(r){ return '<tr><td class="l">'+esc(r.client)+'</td><td class="l">'+(r.tab?esc(r.tab):'<span class="down">none</span>')+'</td><td class="v">'+r.n+'</td><td class="v">'+(r.n?Math.round(r.pts/r.n)+"%":'<span class="dim">—</span>')+'</td><td class="l dim">'+esc(why(r))+"</td></tr>"; }).join(""):'<tr><td class="l dim" colspan="5">No sessions scored yet this month.</td></tr>')+"</tbody>";
-  var un=f&&f.unmatched&&f.unmatched.length?"Tabs not matched to a client (rename each tab as the client is written in the Clients file): "+f.unmatched.map(function(u){ return u.tab+" ("+u.why+")"; }).join("; ")+". ":"";
-  var br=f&&f.broken&&f.broken.length?"Tabs that could not be read: "+f.broken.map(function(u){ return u.tab+" ("+u.why+")"; }).join("; ")+". ":"";
-  $("progNote").textContent=un+br+(f?"":"No programme file was found for this coach. ")+"Each session out of 100: no programme tab = 0; logged on time 60; programme current 25; setup complete 15. Sessions before logging was first tracked ("+(rep&&rep.from?new Date(rep.from).toLocaleDateString(undefined,{day:"numeric",month:"short"}):"—")+") are scored on the last two only, out of 100.";
-}
-
 function renderTeamKpis(){
   var ks=KEYS(), n=NCOL[span], bs=blocks(n), r=reviewed();
   if(bs[bs.length-1].part&&span!=="m"&&span!=="y") bs=blocks(n+1);
@@ -990,6 +969,7 @@ function renderDaily(){
 /* Busiest days: for each weekday, the sessions on the coach sheets on all those days in the
    window, divided by how many of those days there were - an average day, so a window with five
    Mondays and four Sundays still compares fairly. The month running counts up to today. */
+var slspan="m";   // the Lost commission window on Fitness
 var bspan="q", WD=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 function renderBusy(){
   var b=block(month,bspan), cs=teamOf(b.ms), cnt=[0,0,0,0,0,0,0], team=[0,0,0,0,0,0,0], by={}, on={}, any=false;
@@ -1613,12 +1593,12 @@ function copyCol(){
   else { var ta=document.createElement("textarea"); ta.value=lines; document.body.appendChild(ta); ta.select(); var ok=false; try{ ok=document.execCommand("copy"); }catch(e){} document.body.removeChild(ta); done(ok); }
 }
 
-function save(){ try{ localStorage.setItem(UI_KEY,JSON.stringify({sel:sel,win:win,list:list,span:span,tspan:tspan,bspan:bspan,cspan:cspan,rspan:rspan,rcmp:rcmp,bmode:bmode,bmin:bmin,basis:basis,k:kSel,pick:pickBy})); }catch(e){} }
+function save(){ try{ localStorage.setItem(UI_KEY,JSON.stringify({sel:sel,win:win,list:list,span:span,tspan:tspan,bspan:bspan,slspan:slspan,cspan:cspan,rspan:rspan,rcmp:rcmp,bmode:bmode,bmin:bmin,basis:basis,k:kSel,pick:pickBy})); }catch(e){} }
 
 C.unlock(function(d,pw){
   D=d;
   if(!D.ov||!D.ov.kpiM) document.querySelector(".wrap").insertAdjacentHTML("afterbegin",'<div class="card section"><div class="empty">The client figures (active clients, still with us, renewals, new clients, beyond what\'s paid) arrive with the next refresh. Press Refresh now on the Performance page.</div></div>');
-  try{ var u=JSON.parse(localStorage.getItem(UI_KEY)||"{}"); sel=u.sel||""; win=spanOk(u.win,"m"); tspan=spanOk(u.tspan,"m"); bspan=spanOk(u.bspan,"q"); cspan=spanOk(u.cspan,"m"); rspan=spanOk(u.rspan,"m"); rcmp=/^(pace|prev|yoy|yoyfull|avg3|avg6)$/.test(u.rcmp)?u.rcmp:"pace"; bmode=u.bmode==="min"?"min":"own"; bmin=+u.bmin>0?+u.bmin:4; basis=u.basis==="whole"?"whole":"mtd"; list="bal"; span=spanOk(u.span,"m"); kSel=u.k||"ses"; pickBy=u.pick||{}; }catch(e){}
+  try{ var u=JSON.parse(localStorage.getItem(UI_KEY)||"{}"); sel=u.sel||""; win=spanOk(u.win,"m"); tspan=spanOk(u.tspan,"m"); bspan=spanOk(u.bspan,"q"); slspan=spanOk(u.slspan,"m"); cspan=spanOk(u.cspan,"m"); rspan=spanOk(u.rspan,"m"); rcmp=/^(pace|prev|yoy|yoyfull|avg3|avg6)$/.test(u.rcmp)?u.rcmp:"pace"; bmode=u.bmode==="min"?"min":"own"; bmin=+u.bmin>0?+u.bmin:4; basis=u.basis==="whole"?"whole":"mtd"; list="bal"; span=spanOk(u.span,"m"); kSel=u.k||"ses"; pickBy=u.pick||{}; }catch(e){}
   if(PAGE==="dir"){ sel=""; list="bal"; showNames=true; if(!u||!u.k) kSel="rev"; }
   fillCoaches(); fillMonths();
   if(PAGE==="prize"){
@@ -1640,6 +1620,7 @@ C.unlock(function(d,pw){
   $("segList").addEventListener("click",function(e){ var v=e.target.getAttribute&&e.target.getAttribute("data-v"); if(v){ list=v; save(); render(); } });
   $("segSpan").addEventListener("click",function(e){ var v=e.target.getAttribute&&e.target.getAttribute("data-v"); if(v){ span=v; save(); render(); } });
   $("segWin").addEventListener("click",function(e){ var v=e.target.getAttribute&&e.target.getAttribute("data-v"); if(v){ win=v; save(); render(); } });
+  $("segSl").addEventListener("click",function(e){ var v=e.target.getAttribute&&e.target.getAttribute("data-v"); if(v){ slspan=v; save(); render(); } });
   $("segBusy").addEventListener("click",function(e){ var v=e.target.getAttribute&&e.target.getAttribute("data-v"); if(v){ bspan=v; save(); render(); } });
   $("segTk").addEventListener("click",function(e){ var v=e.target.getAttribute&&e.target.getAttribute("data-v"); if(v){ span=v; save(); render(); } });
   $("segGlance").addEventListener("click",function(e){ var v=e.target.getAttribute&&e.target.getAttribute("data-v"); if(v){ span=v; save(); render(); } });

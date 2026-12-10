@@ -31,6 +31,19 @@ document.write('<link rel="manifest" href="./'+f+'.webmanifest"><meta name="appl
 .key{display:flex;flex-wrap:wrap;gap:16px;font-size:12px;margin-bottom:14px;}
 .key span{display:flex;align-items:center;gap:7px;} .key i{width:9px;height:9px;border-radius:50%;}
 .count{font-size:13px;color:var(--ink-soft);}
+.pg-top{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;}
+.pg-big{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums;}
+.pg-st{font-size:13px;color:var(--ink-soft);}
+.pg-st.ok{color:var(--up);}
+.pg-msg{font-size:12.5px;margin-top:8px;min-height:1em;}
+.pg-msg.err{color:var(--down);} .pg-msg.ok{color:var(--up);}
+.pg-h{font-size:9.5px;letter-spacing:.17em;text-transform:uppercase;color:var(--ink-faint);margin:16px 0 6px;}
+.pg-tabs{display:flex;flex-direction:column;gap:6px;}
+.pg-tab{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;}
+.pg-tab .why{color:var(--ink-faint);font-size:12px;}
+td.lw{white-space:normal;min-width:220px;}
+.tok{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+.tok input{font:inherit;font-size:13px;color:var(--ink);background:var(--panel-2);border:1px solid var(--line);border-radius:9px;padding:8px 11px;min-width:240px;}
 </style>
 </head>
 <body class="locked">
@@ -62,21 +75,39 @@ document.write('<link rel="manifest" href="./'+f+'.webmanifest"><meta name="appl
     <div class="card-h"><div><div class="k">Client list</div><div class="t" id="lT"></div></div><span class="count" id="lN"></span></div>
     <div class="card-b"><div class="key" id="key"></div><ul class="names" id="names"></ul></div>
   </div>
+  <div class="card section" id="pgCard" style="display:none">
+    <div class="card-h"><div><div class="k">Training programmes</div><div class="t" id="pgT"></div></div><select id="pgMonth" aria-label="Month"></select></div>
+    <div class="card-b">
+      <div class="pg-top"><span class="pg-big" id="pgPct"></span><span class="pg-st" id="pgSt"></span><span class="grow" style="flex:1"></span><button id="pgOk"></button></div>
+      <div class="pg-msg" id="pgMsg"></div>
+    </div>
+    <div class="scroll"><table id="pgTbl"></table></div>
+    <div class="card-b" id="pgTabsB"></div>
+  </div>
+  <details class="card section" id="tokP">
+    <summary class="card-h" style="cursor:pointer"><span class="k" id="tokS">Save access</span></summary>
+    <div class="card-b">
+      <div class="tok"><input type="password" id="tokIn" placeholder="github_pat_..." autocomplete="off" spellcheck="false"><button id="tokSave">Save</button><button id="tokDel">Remove</button></div>
+      <div class="pg-msg" id="tokMsg"></div>
+    </div>
+  </details>
 </div>
 
 <script src="./common.js"></script>
 <script src="./nav.js"></script>
 <script>
-/* Head coach: each coach's clients by name, from the Clients file's Coach column. Not ended =
+/* Head coach: each coach's clients by name, from the Clients file's Coach column, and the
+   training programme score to check and confirm (below). Not ended =
    active, renewal due, or bought but not started. It opens with its own passphrase
    (HEADCOACH_PASSPHRASE, file roster.enc.json), or with the Performance passphrase, which also
    shows the full menu. */
 (function(){
-var C=window.IAM, $=C.$, esc=C.esc, R=null, role="hc", coach="", show="open";
+var C=window.IAM, $=C.$, esc=C.esc, R=null, role="hc", coach="", show="open", PASS=null, pMonth="";
+var GH="https://api.github.com/repos/hossamyossef701-coder/iam-performance", CFG_KEY="iamlive:cfg";
 var NAV=[["overview.html","Overview"],["director.html","Fitness"],["finance.html","Finance"],["report.html","Team Performance"],["clients.html","Clients"],["business.html","Business"],["coach.html","Coach review"],["roster.html","Head coach"]];
 function load(pass){
   return C.loadEnc("roster.enc.json").then(function(e){ return C.decrypt(e,pass); }).then(function(d){ role="hc"; return d; })
-    .catch(function(){ return C.load(pass).then(function(d){ if(!d.ov||!d.ov.roster) throw new Error("The client lists come with the next refresh."); role="dir"; return {roster:d.ov.roster,generated:d.ov.generated}; }); });
+    .catch(function(){ return C.load(pass).then(function(d){ if(!d.ov||!d.ov.roster) throw new Error("The client lists come with the next refresh."); role="dir"; return {roster:d.ov.roster,generated:d.ov.generated,prog:d.live.prog||null,progReport:d.live.progReport||null}; }); });
 }
 // Green = active, yellow-green = active but the package ends within 30 days, amber = renewal due
 // (package over, not renewed yet), grey = bought but not started, red = ended. Listed in that order.
@@ -90,9 +121,107 @@ function render(){
   $("names").innerHTML=list.length?list.map(function(x){ return '<li class="st-'+x[1]+'"><i></i>'+esc(x[0])+"</li>"; }).join(""):'<li class="dim">No clients.</li>';
   Array.prototype.forEach.call($("segShow").querySelectorAll("button"),function(b){ b.classList.toggle("on",b.getAttribute("data-v")===show); });
   try{ localStorage.setItem("iamroster:ui",JSON.stringify({coach:coach,show:show})); }catch(e){}
+  renderProg();
 }
-C.unlock(function(d){
-  R=d;
+/* Training programmes: each coach's score month by month, client by client, for the head coach to
+   check and confirm. Only a confirmed score counts in the KPIs (Coach review, Prize): a copy of it
+   as it stood when confirmed. Tabs the dashboard could not match to a client can be linked here.
+   Saved encrypted through the GitHub API with the token under Save access: the head coach's
+   passphrase in prog-review-hc.enc.json, the main one in prog-review-dir.enc.json. The next read
+   (started on saving) applies it. */
+function dubaiNow(){ try{ var f=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Dubai",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}).formatToParts(new Date()), o={}; f.forEach(function(x){ o[x.type]=x.value; }); return o.year+"-"+o.month+"-"+o.day+" "+o.hour+":"+o.minute; }catch(e){ return new Date().toISOString().slice(0,16).replace("T"," "); } }
+function curMonth(){ return dubaiNow().slice(0,7); }
+function fileOf(c){ var rep=R.progReport; return rep&&rep.files?rep.files.filter(function(f){ return f.coach===c&&!f.ignored; })[0]||null:null; }
+function msg(id,t,c){ var e=$(id); e.textContent=t||""; e.className="pg-msg"+(c?" "+c:""); }
+function renderProg(){
+  var card=$("pgCard"), P=R.prog||{}, f=fileOf(coach);
+  var months=Object.keys(P).filter(function(m){ return P[m]&&P[m][coach]; }).sort().reverse();
+  if(!months.length&&!f){ card.style.display="none"; return; }
+  card.style.display="";
+  if(months.indexOf(pMonth)<0) pMonth=months.filter(function(m){ return m<curMonth(); })[0]||months[0]||"";
+  $("pgMonth").innerHTML=months.map(function(m){ return '<option value="'+m+'"'+(m===pMonth?" selected":"")+">"+C.label(m)+(m===curMonth()?" so far":"")+"</option>"; }).join("");
+  $("pgMonth").style.display=months.length?"":"none";
+  var x=pMonth&&P[pMonth]?P[pMonth][coach]:null, ok=x&&x.ok, running=pMonth>=curMonth();
+  $("pgT").textContent=coach+(pMonth?" · "+C.label(pMonth)+(running?" so far":""):"")+(pMonth&&pMonth<"2027-01"?" · trial":"");
+  $("pgPct").textContent=x&&x.pct!=null?Math.round(x.pct)+"%":"—";
+  var st=x?(x.n+" session"+(x.n===1?"":"s")+" scored"+(x.pending?" · "+x.pending+" still in time to log":"")):"";
+  if(ok) st+=(st?" · ":"")+"confirmed "+Math.round(ok.pct)+"% on "+esc(ok.at||"")+(ok.by?" ("+(ok.by==="dir"?"Fitness Director":"head coach")+")":"");
+  $("pgSt").textContent=st; $("pgSt").className="pg-st"+(ok?" ok":"");
+  var b=$("pgOk");
+  b.style.display=x?"":"none";
+  b.textContent=ok?"Take back confirmation":"Confirm "+(x&&x.pct!=null?Math.round(x.pct)+"%":"");
+  b.disabled=!ok&&(running||!x||x.pct==null);
+  b.title=running&&!ok?"The month is still running":"";
+  if(ok&&x&&x.pct!=null&&Math.round(x.pct)!==Math.round(ok.pct)) msg("pgMsg","Now "+Math.round(x.pct)+"%, confirmed at "+Math.round(ok.pct)+"%. Take back and confirm again to use the new figure.","err"); else if(!$("pgMsg").dataset.keep) msg("pgMsg","");
+  var rows=x&&x.rows?x.rows.slice().sort(function(a,b){ return (a.n?a.pts/a.n:101)-(b.n?b.pts/b.n:101)||String(a.client).localeCompare(String(b.client)); }):[];
+  var why=function(r){ var t=[]; if(r.noTab) t.push(r.noTab+" without a programme tab"); if(r.late) t.push(r.late+" not logged on time"); if(r.old) t.push(r.old+" past its weeks or no start date"); if(r.setup&&r.setup.length&&r.n) t.push("setup: "+r.setup.join(", ")); if(r.grace) t.push(r.grace+" in the first 14 days"); if(r.pend) t.push(r.pend+" still in time to log"); return t.join(" · "); };
+  $("pgTbl").innerHTML='<thead><tr><th class="l">Client</th><th class="l">Programme tab</th><th>Sessions</th><th>Score</th><th class="l">Lost points</th></tr></thead><tbody>'+
+    (rows.length?rows.map(function(r){ return '<tr><td class="l">'+esc(r.client)+'</td><td class="l">'+(r.tab?esc(r.tab):'<span class="down">none</span>')+'</td><td>'+r.n+"</td><td>"+(r.n?Math.round(r.pts/r.n)+"%":'<span class="dim">—</span>')+'</td><td class="l lw dim">'+esc(why(r))+"</td></tr>"; }).join(""):'<tr><td class="l dim" colspan="5">No sessions scored.</td></tr>')+"</tbody>";
+  // Tabs: not matched (link each to a client), linked by hand (can be taken back), unreadable.
+  var h="", cl=(f&&f.clients)||[];
+  if(!f) h+='<div class="pg-h">No programme file found for '+esc(coach)+"</div>";
+  if(f&&f.unmatched&&f.unmatched.length){
+    h+='<div class="pg-h">Tabs not matched · '+f.unmatched.length+'</div><div class="pg-tabs">'+f.unmatched.map(function(u,i){
+      return '<div class="pg-tab"><b>'+esc(u.tab)+'</b><span class="why">'+esc(u.why)+'</span><select data-i="'+i+'"><option value="">Client…</option>'+cl.map(function(n){ return "<option>"+esc(n)+"</option>"; }).join("")+'</select><button data-link="'+i+'">Link</button></div>'; }).join("")+"</div>";
+  }
+  if(f&&f.linked&&f.linked.length) h+='<div class="pg-h">Linked by hand</div><div class="pg-tabs">'+f.linked.map(function(u,i){ return '<div class="pg-tab"><b>'+esc(u.tab)+'</b><span>= '+esc(u.client)+'</span><button data-unlink="'+i+'">Undo</button></div>'; }).join("")+"</div>";
+  if(f&&f.broken&&f.broken.length) h+='<div class="pg-h">Tabs that could not be read</div><div class="pg-tabs">'+f.broken.map(function(u){ return '<div class="pg-tab"><b>'+esc(u.tab)+'</b><span class="why">'+esc(u.why)+"</span></div>"; }).join("")+"</div>";
+  $("pgTabsB").innerHTML=h; $("pgTabsB").style.display=h?"":"none";
+}
+function cfg(){ try{ return JSON.parse(localStorage.getItem(CFG_KEY)||"{}"); }catch(e){ return {}; } }
+function ghH(t){ return {Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28",Authorization:"Bearer "+t}; }
+function u8b64(u){ var s=""; for(var i=0;i<u.length;i++) s+=String.fromCharCode(u[i]); return btoa(s); }
+function encryptJson(obj,pass){
+  var salt=crypto.getRandomValues(new Uint8Array(16)), iv=crypto.getRandomValues(new Uint8Array(12));
+  return crypto.subtle.importKey("raw",new TextEncoder().encode(String(pass).trim()),"PBKDF2",false,["deriveKey"])
+    .then(function(base){ return crypto.subtle.deriveKey({name:"PBKDF2",salt:salt,iterations:250000,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["encrypt"]); })
+    .then(function(k){ return crypto.subtle.encrypt({name:"AES-GCM",iv:iv},k,new TextEncoder().encode(JSON.stringify(obj))); })
+    .then(function(ct){ return {v:1,it:250000,salt:u8b64(salt),iv:u8b64(iv),ct:u8b64(new Uint8Array(ct))}; });
+}
+// Read the review file, change it, write it back, then start a read so every page follows.
+function saveReview(change,what,after){
+  var c=cfg(); if(!c.pat){ msg("pgMsg","Save access isn\u2019t set on this device \u2014 open Save access below and save a token.","err"); $("tokP").open=true; return; }
+  var file=role==="dir"?"prog-review-dir.enc.json":"prog-review-hc.enc.json", url=GH+"/contents/"+file, sha=null;
+  $("pgMsg").dataset.keep="1"; msg("pgMsg","Saving\u2026");
+  fetch(url+"?ref=main&t="+Date.now(),{headers:ghH(c.pat)})
+    .then(function(r){ if(r.status===404) return null; if(!r.ok) throw new Error("GitHub replied "+r.status+" reading the file"); return r.json(); })
+    .then(function(j){ if(!j) return {}; sha=j.sha; return C.decrypt(JSON.parse(atob(String(j.content).replace(/\s/g,""))),PASS); })
+    .then(function(all){ all=all||{}; all.links=all.links||{}; all.ok=all.ok||{}; change(all); return encryptJson(all,PASS); })
+    .then(function(env){ var body={message:"Programme review: "+what,content:btoa(JSON.stringify(env)),branch:"main"}; if(sha) body.sha=sha;
+      return fetch(url,{method:"PUT",headers:ghH(c.pat),body:JSON.stringify(body)}); })
+    .then(function(r){
+      if(r.status===200||r.status===201){ if(after) after(); renderProg(); msg("pgMsg","Saved. Coach review and Prize follow after the next read (started now, about 10 minutes).","ok");
+        fetch(GH+"/actions/workflows/refresh.yml/dispatches",{method:"POST",headers:ghH(c.pat),body:JSON.stringify({ref:"main"})}).catch(function(){}); return; }
+      if(r.status===401||r.status===403||r.status===404) throw new Error("the saved token can\u2019t write files \u2014 it needs Contents: read and write");
+      if(r.status===409) throw new Error("the file changed meanwhile \u2014 try again");
+      throw new Error("GitHub replied "+r.status);
+    })
+    .catch(function(e){ msg("pgMsg","Not saved: "+e.message,"err"); })
+    .then(function(){ delete $("pgMsg").dataset.keep; });
+}
+function wireProg(){
+  $("pgMonth").addEventListener("change",function(){ pMonth=this.value; renderProg(); });
+  $("pgOk").addEventListener("click",function(){
+    var x=R.prog[pMonth]&&R.prog[pMonth][coach]; if(!x) return;
+    var m=pMonth, c=coach, at=dubaiNow(), by=role==="dir"?"dir":"hc";
+    if(x.ok) saveReview(function(all){ (all.ok[m]=all.ok[m]||{})[c]={off:true,at:at,by:by}; },"take back "+c+" "+m,function(){ delete x.ok; });
+    else { var v={pct:x.pct,pts:x.pts,n:x.n,at:at,by:by}; saveReview(function(all){ (all.ok[m]=all.ok[m]||{})[c]=v; },"confirm "+c+" "+m,function(){ x.ok=v; }); }
+  });
+  $("pgTabsB").addEventListener("click",function(e){
+    var t=e.target, f=fileOf(coach), c=coach, at=dubaiNow(), by=role==="dir"?"dir":"hc"; if(!f) return;
+    if(t.hasAttribute("data-link")){ var u=f.unmatched[+t.getAttribute("data-link")], sel=$("pgTabsB").querySelector('select[data-i="'+t.getAttribute("data-link")+'"]');
+      if(!sel||!sel.value){ msg("pgMsg","Pick the client first.","err"); return; }
+      var cli=sel.value; saveReview(function(all){ (all.links[c]=all.links[c]||{})[u.tab]={client:cli,at:at,by:by}; },"link "+c,function(){}); }
+    if(t.hasAttribute("data-unlink")){ var l=f.linked[+t.getAttribute("data-unlink")];
+      saveReview(function(all){ (all.links[c]=all.links[c]||{})[l.tab]={client:null,at:at,by:by}; },"unlink "+c,function(){}); }
+  });
+  function tokShow(){ var has=!!cfg().pat; $("tokS").textContent="Save access"+(has?" \u00b7 saved on this device":" \u00b7 not set"); }
+  $("tokSave").addEventListener("click",function(){ var v=($("tokIn").value||"").trim(); if(!v){ msg("tokMsg","Paste the token first.","err"); return; } var c=cfg(); c.pat=v; try{ localStorage.setItem(CFG_KEY,JSON.stringify(c)); }catch(e){} $("tokIn").value=""; tokShow(); msg("tokMsg","Saved on this device.","ok"); });
+  $("tokDel").addEventListener("click",function(){ var c=cfg(); delete c.pat; try{ localStorage.setItem(CFG_KEY,JSON.stringify(c)); }catch(e){} tokShow(); msg("tokMsg",""); });
+  tokShow();
+}
+C.unlock(function(d,pass){
+  R=d; PASS=pass; wireProg();
   IAMNAV.draw("roster.html",role==="dir"?null:["roster.html"]);
   $("stamp").textContent=d.generated?"Read "+new Date(d.generated).toLocaleString():"";
   // The Fitness Director's own clients are not on the head coach's list.

@@ -341,7 +341,7 @@ export function sessionsOf(periods, coach, now, today) {
   out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   return { sessions: out, work: [...work].sort() };
 }
-export function buildProgramScores({ files, periods, now, today, state, nowIso, known, firstMonth = FIRST_MONTH }) {
+export function buildProgramScores({ files, periods, now, today, state, nowIso, known, links = {}, firstMonth = FIRST_MONTH }) {
   const report = { from: null, files: [] }, scores = {};
   let st = state && state.v === 1 ? state : null, changed = false;
   const byCoach = {};
@@ -369,8 +369,13 @@ export function buildProgramScores({ files, periods, now, today, state, nowIso, 
     const since = new Date(Date.parse(now + "-01T00:00:00Z") - 62 * 864e5).toISOString().slice(0, 7);
     const names = new Set();
     for (const p of Object.keys(periods)) if (p >= since && p <= now) { const v = periods[p][coach]; if (v && v.cl) v.cl.forEach((row) => names.add(row[0])); }
-    const match = matchTabs(tabs, [...names]);
+    // Links confirmed on the Head coach page win over the guess.
+    const lk = links[coach] || {};
+    const match = matchTabs(tabs, [...names], lk);
     fr.matched = Object.keys(match.tabOf).length; fr.unmatched = match.unmatched;
+    // The coach's clients of the last 3 months, for linking a tab by hand; and the tabs linked so.
+    fr.clients = [...names].sort();
+    fr.linked = tabs.filter((t, i) => match.tabOf[i] != null && lk[clientKey(t.tab)]).map((t) => ({ tab: t.tab, client: lk[clientKey(t.tab)] }));
     for (const p of months) {
       if (!(periods[p] && periods[p][coach])) continue;
       const r = scoreCoachMonth({ all: sessions, work, month: p, tabs, match, log: st, coach, nowIso });

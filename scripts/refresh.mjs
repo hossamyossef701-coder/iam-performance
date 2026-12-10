@@ -15,7 +15,7 @@ import { buildClientsModel } from "./clients-model.mjs";
 import { buildOverview, convWithoutPackage, nameKey } from "./join.mjs";
 import { colourFamily } from "./parse.mjs";
 import { guardProjections, addNewBusiness } from "./projection.mjs";
-import { buildProgramScores } from "./programs.mjs";
+import { buildProgramScores, clientKey } from "./programs.mjs";
 
 const COLOUR_NAME = { r: "red (last session)", g: "green (first session)", y: "yellow (charged)", o: "orange (cover)", b: "blue (assessment)", p: "purple (rewarded)" };
 const colourLog = {};
@@ -198,6 +198,44 @@ async function rekey() {
   }
 }
 
+/* Training programme review, from the Head coach page: tab-to-client links and each coach-month's
+   score confirmed (a copy of the score as it was confirmed). The head coach saves
+   prog-review-hc.enc.json (HEADCOACH passphrase); the Fitness Director, on the same page with the
+   main passphrase, saves prog-review-dir.enc.json. Both are read; the later entry wins.
+   { links: { coach: { tab: client } }, ok: { "YYYY-MM": { coach: { pct, pts, n, at, by } | { off: true, at, by } } } } */
+async function readProgReview() {
+  const out = { links: {}, ok: {} }, got = [];
+  const files = [["prog-review-hc.enc.json", (env.HEADCOACH_PASSPHRASE || "").trim()], ["prog-review-dir.enc.json", PASS]];
+  for (const [name, pass] of files) {
+    const fp = path.join(OUT, name); if (!pass || !fs.existsSync(fp)) continue;
+    try { got.push(await decryptJSON(JSON.parse(fs.readFileSync(fp, "utf8")), pass)); }
+    catch { console.log(`::warning title=Programme review::${name} could not be opened - left out.`); }
+  }
+  const later = (a, b) => !a || String((b && b.at) || "") > String(a.at || "");
+  for (const g of got) {
+    for (const [c, m] of Object.entries(g.links || {})) for (const [tab, v] of Object.entries(m || {})) {
+      const o = out.links[c] || (out.links[c] = {}), cur = o[tab];
+      if (later(cur, v)) o[tab] = v;
+    }
+    for (const [p, m] of Object.entries(g.ok || {})) for (const [c, v] of Object.entries(m || {})) {
+      const o = out.ok[p] || (out.ok[p] = {});
+      if (later(o[c], v)) o[c] = v;
+    }
+  }
+  // matchTabs takes { tab key: client name } per coach; a removed link is { client: null }.
+  const links = {};
+  for (const [c, m] of Object.entries(out.links)) for (const [tab, v] of Object.entries(m)) if (v && v.client) (links[c] = links[c] || {})[clientKey(tab)] = v.client;
+  return { links, ok: out.ok, rawLinks: out.links };
+}
+// The confirmed score sits beside the live one: ok = the copy as confirmed. The KPI uses only that.
+function applyProgReview(scores, review) {
+  for (const [p, m] of Object.entries(review.ok || {})) for (const [c, v] of Object.entries(m)) {
+    if (!v || v.off) continue;
+    const s = (scores[p] = scores[p] || {}); s[c] = s[c] || { pct: null, n: 0, pts: 0, pending: 0, counts: {}, rows: [] };
+    s[c].ok = { pct: v.pct, pts: v.pts, n: v.n, at: v.at, by: v.by };
+  }
+}
+
 async function main() {
   await rekey();
   await readClients();
@@ -366,7 +404,7 @@ async function main() {
 
   // 3. The assessment tracker, when a link for it is configured. A failure here never
   //    stops the run: the coach figures are the point, assessments are an addition.
-  let assess = null, assessReport = null, assessRows = [];
+  let assess = null, assessReport = null, assessRows = [], hcRoster = null;
   // The Assessments tab of the Clients file comes first; the separate tracker file is read only
   // when the Clients file has no such tab (or none of its rows could be used).
   const fromTab = assessTab && assessTab.length ? parseAssessments(assessTab) : null;
@@ -460,15 +498,8 @@ async function main() {
         } catch {}
       }
       // The Head coach page: the client lists alone, under its own passphrase.
-      const hcPass = (env.HEADCOACH_PASSPHRASE || "").trim(), hcPath = path.join(OUT, "roster.enc.json");
-      if (!hcPass) L.log("No HEADCOACH_PASSPHRASE secret, so roster.enc.json was not written.");
-      else if (hcPass === PASS) console.log("::warning title=Same passphrase::roster.enc.json would use the Performance passphrase - give it its own.");
-      else {
-        const hcRoster = { ...ov.roster }; delete hcRoster.Hossam;   // the Fitness Director's own clients stay off it
-        let hcSame = false;
-        try { hcSame = JSON.stringify((await decryptJSON(JSON.parse(fs.readFileSync(hcPath, "utf8")), hcPass)).roster) === JSON.stringify(hcRoster); } catch {}
-        if (!hcSame) { fs.writeFileSync(hcPath, JSON.stringify(await encryptJSON({ generated: new Date().toISOString(), roster: hcRoster }, hcPass))); L.log("roster.enc.json written"); }
-      }
+      // Written further down, once the training programmes are read (they go on it too).
+      hcRoster = { ...ov.roster }; delete hcRoster.Hossam;   // the Fitness Director's own clients stay off it
       if (same) L.log("Overview: same figures as the last read, not rewritten.");
       else {
         ov.generated = new Date().toISOString();
@@ -541,7 +572,9 @@ async function main() {
       const { files: pf } = await fetchWorkbooks(PROG_URL, ORDER, LP);
       const readEnc = async (name) => { try { return await decryptJSON(JSON.parse(fs.readFileSync(path.join(OUT, name), "utf8")), PASS); } catch { return null; } };
       const known = [...new Set(Object.values(periods).flatMap((o) => Object.keys(o)))];
-      const r = buildProgramScores({ files: pf, periods, now, today, state: await readEnc("prog-log.enc.json"), nowIso: new Date().toISOString(), known });
+      const review = await readProgReview();
+      const r = buildProgramScores({ files: pf, periods, now, today, state: await readEnc("prog-log.enc.json"), nowIso: new Date().toISOString(), known, links: review.links });
+      applyProgReview(r.scores, review);
       if (r.changed) { fs.writeFileSync(path.join(OUT, "prog-log.enc.json"), JSON.stringify(await encryptJSON(r.state, PASS))); LP.log("  prog-log.enc.json written"); }
       prog = r.scores; progReport = r.report;
       for (const f of r.report.files) LP.log(`  ${f.fileCoach}${f.coach && f.coach !== f.fileCoach ? " -> " + f.coach : ""}: ${f.ignored ? "not used (" + f.ignored + ")" : f.tabs + " client tabs, " + f.matched + " matched, " + f.unmatched.length + " not matched, " + f.broken.length + " unreadable"}`);
@@ -550,6 +583,23 @@ async function main() {
     } catch (e) {
       LP.log("  the training programmes could not be read: " + LP.redact(String(e.plain || e.message)).split("\n")[0]);
       progReport = { error: LP.redact(String(e.plain || e.message)).split("\n")[0].replace(/SHARE_URL/g, "PROGRAMS_SHARE_URL") };
+    }
+  }
+
+  // The Head coach page: the client lists, and the training programmes to review and confirm
+  // (the Fitness Director's own stay off it). Its own passphrase.
+  {
+    const hcPass = (env.HEADCOACH_PASSPHRASE || "").trim(), hcPath = path.join(OUT, "roster.enc.json");
+    if (!hcPass) L.log("No HEADCOACH_PASSPHRASE secret, so roster.enc.json was not written.");
+    else if (hcPass === PASS) console.log("::warning title=Same passphrase::roster.enc.json would use the Performance passphrase - give it its own.");
+    else if (hcRoster || prog) {
+      let prev = null; try { prev = await decryptJSON(JSON.parse(fs.readFileSync(hcPath, "utf8")), hcPass); } catch {}
+      const hcProg = prog ? Object.fromEntries(Object.entries(prog).map(([p, o]) => [p, Object.fromEntries(Object.entries(o).filter(([c]) => c !== "Hossam"))])) : (prev && prev.prog) || null;
+      const hcRep = progReport ? { ...progReport, files: (progReport.files || []).filter((f) => f.coach !== "Hossam") } : (prev && prev.progReport) || null;
+      const body = { roster: hcRoster || (prev && prev.roster) || {}, prog: hcProg, progReport: hcRep };
+      if (!prev || JSON.stringify({ roster: prev.roster, prog: prev.prog || null, progReport: prev.progReport || null }) !== JSON.stringify(body)) {
+        fs.writeFileSync(hcPath, JSON.stringify(await encryptJSON({ generated: new Date().toISOString(), ...body }, hcPass))); L.log("roster.enc.json written");
+      }
     }
   }
 
