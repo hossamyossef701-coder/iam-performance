@@ -1875,9 +1875,11 @@ function showReadFail(run,reason){
   el.style.display="";
 }
 function checkLastRun(){
-  getJson("https://api.github.com/repos/"+GH_OWNER+"/"+GH_REPO+"/actions/workflows/"+GH_WORKFLOW+"/runs?per_page=1&status=completed&t="+Date.now(),apiHeaders())
+  getJson("https://api.github.com/repos/"+GH_OWNER+"/"+GH_REPO+"/actions/workflows/"+GH_WORKFLOW+"/runs?per_page=10&status=completed&t="+Date.now(),apiHeaders())
     .then(function(j){
-      var run=(j.workflow_runs||[])[0];
+      // A run GitHub cancelled or skipped did not fail: with "Refresh now" pressed more than once,
+      // only the newest waiting read is kept and the ones in between are cancelled.
+      var run=(j.workflow_runs||[]).filter(function(r){ return r.conclusion!=="cancelled"&&r.conclusion!=="skipped"; })[0];
       var gen=(LIVE&&LIVE.generated)?new Date(LIVE.generated).getTime():0;
       if(!run||run.conclusion==="success"||new Date(run.updated_at).getTime()<=gen){ showReadFail(null); return; }
       return runReason(run).then(function(reason){ showReadFail(run,reason); });
@@ -1927,6 +1929,8 @@ function refreshNow(){
           .then(function(j){
             var run=(j.workflow_runs||[])[0];
             if(run&&run.id!==beforeId&&run.status==="completed"){
+              // Cancelled because a newer read was asked for meanwhile: wait for that one.
+              if(run.conclusion==="cancelled"||run.conclusion==="skipped"){ beforeId=run.id; setTimeout(poll,5000); return; }
               if(run.conclusion!=="success") return runReason(run).then(function(reason){
                 showReadFail(run,reason);
                 rej(new Error(reason||("the read finished with “"+run.conclusion+"”")));
