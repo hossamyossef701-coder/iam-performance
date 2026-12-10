@@ -294,7 +294,9 @@ export function parseCoachSheet(arr, opts) {
   let projS = 0, projR = 0, projPS = 0, projRow = 0, projClients = 0, projActive = 0, projMissing = 0;
   // Each client's own row, day by day: what training frequency and "training less often" are
   // worked out from. One character per day of the month: "." nothing, "1" a session,
-  // "h" an online half, "0" cancelled, "2"-"9" that many sessions, "x" anything else positive.
+  // "h" an online half, "0" cancelled, "2"-"9" that many sessions, "x" anything else positive,
+  // "c" a C: the client trained with a covering coach while this coach was away (counts as no
+  // session here; the programme score uses it to line up the logging that follows).
   const people = [];
   // k: the colour of each day's cell, one character per day ("." none or unknown): only when the
   // reader passed the fills (opts.fills, the same grid as arr).
@@ -313,7 +315,7 @@ export function parseCoachSheet(arr, opts) {
     let me = null;                           // this client's entry in people, filled in below
     if (dayCols.length) {
       const m = Array(31).fill(".");
-      for (const { c, d } of dayCols) if (d >= 1 && d <= 31) m[d - 1] = markOf(num(row[c]));
+      for (const { c, d } of dayCols) if (d >= 1 && d <= 31) m[d - 1] = typeof row[c] === "string" && /^\s*c\s*$/i.test(row[c]) ? "c" : markOf(num(row[c]));
       let k = null;
       if (fills) {
         const kk = Array(31).fill(".");

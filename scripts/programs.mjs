@@ -231,8 +231,9 @@ export function updateLog(state, coach, tabs, nowIso) {
    sessions: from the coach's performance sheet, every day with a session (1, 0.5, 2...) for a
    client, in order, as { client, date, colour }. Left out before this: cover (orange), assessments
    (blue), charged cancellations (yellow), cancellations, group training.
-   Each scored session gets: gate (a tab by the end of the next working day, else 0), logged on
+   Each scored session gets: gate (a tab within 48 hours of the end of the session day, else 0), logged on
    time 60, programme current 25, setup complete 15. */
+export const LOG_HOURS = 48;   // a session must be on the tab and logged within 48 hours of the end of its day
 export const GRACE_DAYS = 14, BREAK_DAYS = 84, MAX_WEEKS = 16, EXTRA_WEEKS = 2;
 const dayN = (d) => Date.parse(d + "T00:00:00Z") / 864e5;
 const endOfDubaiDay = (d) => new Date(Date.parse(d + "T23:59:59+04:00")).toISOString();
@@ -276,7 +277,7 @@ export function scoreCoachMonth({ all, work: workIn, month, tabs, match, log, co
   all.forEach((s) => (byClient[s.client] = byClient[s.client] || []).push(s));
   const from = log && log.from ? log.from.slice(0, 10) : null;
   const rows = {}; let pts = 0, n = 0, pending = 0;
-  const c = { logged: 0, current: 0, setup: 0, grace: 0, noTab: 0, notOwn: 0 };
+  const c = { logged: 0, current: 0, setup: 0, grace: 0, noTab: 0, notOwn: 0, cov: 0 };
   for (const client of Object.keys(byClient)) {
     const list = byClient[client];
     const ti = match.byClient[client], tab = ti != null ? tabs[ti] : null;
@@ -289,9 +290,11 @@ export function scoreCoachMonth({ all, work: workIn, month, tabs, match, log, co
       const counted = from && s.date > from;
       if (counted) k++;
       if (s.date.slice(0, 7) !== month) continue;
+      if (s.cover) { const rc = rows[client] = rows[client] || { client, tab: tab ? tab.tab : null, n: 0, pts: 0, late: 0, noTab: 0, old: 0, grace: 0, pend: 0, notOwn: 0, setup: tab ? setupGaps(tab) : [] }; rc.cov = (rc.cov || 0) + 1; c.cov++; continue; }
       const r = rows[client] = rows[client] || { client, tab: tab ? tab.tab : null, n: 0, pts: 0, late: 0, noTab: 0, old: 0, grace: 0, pend: 0, notOwn: 0, setup: tab ? setupGaps(tab) : [] };
       if (dayN(s.date) - dayN(start) < GRACE_DAYS) { r.grace++; c.grace++; continue; }
-      const nw = nextWork(s.date), due = nw ? endOfDubaiDay(nw) : null;
+      // Deadline: 48 hours after the end of the session day (Dubai time), for the tab and the log.
+      const due = new Date(Date.parse(endOfDubaiDay(s.date)) + LOG_HOURS * 36e5).toISOString();
       // Has a programme: the tab was there by the deadline.
       const hasTab = tab && rec && (rec.first <= (log.from || "") || !due || rec.first <= due);
       if (!hasTab) {
@@ -338,6 +341,9 @@ export function sessionsOf(periods, coach, now, today) {
       const m = row[2] || "", k = row[3] || "", key = clientKey(row[0]);
       for (let i = 0; i < m.length; i++) {
         if (p === now && i + 1 > today) break;
+        // C: covered by a colleague while this coach was away. Not scored, but kept so the
+        // sets and reps the coach logs for it on return are not taken for later sessions.
+        if (m[i] === "c") { if (key) out.push({ client: key, name: row[0], date: p + "-" + String(i + 1).padStart(2, "0"), cover: true }); continue; }
         if (!(wOf(m[i]) > 0)) continue;
         const col = k[i] || "", date = p + "-" + String(i + 1).padStart(2, "0");
         if (col !== "y") work.add(date);                       // a day the coach worked
