@@ -249,10 +249,14 @@ export function programmeOn(tab, date) {
   return { start: first.start, weeks: Math.min(MAX_WEEKS, w || MAX_WEEKS), weeksSet: !!w };
 }
 // What is missing from a tab's setup (empty = complete).
+// Judged on the newest programme only: blocks above the latest start date are history (a tab can
+// run to hundreds of rows), so an old block without a date costs nothing; a block in use below
+// the latest dated one, with no date of its own, is a new programme whose start was not set.
 export function setupGaps(tab) {
   const g = [], used = tab.blocks.filter((b) => b.inUse);
+  let lastDated = -1; tab.blocks.forEach((b, i) => { if (b.start && (lastDated < 0 || b.start >= tab.blocks[lastDated].start)) lastDated = i; });
   if (!used.length) g.push("no session ticked yet");
-  else if (used.some((b) => !b.start)) g.push("a block in use has no start date");
+  else if (lastDated < 0 || tab.blocks.some((b, i) => i > lastDated && b.inUse && !b.start)) g.push("the newest block has no start date");
   const p = programmeOn(tab, "9999-12-31"); if (!p || !p.weeksSet) g.push("no Weeks on the programme");
   if (!tab.goal) g.push("goal"); if (!tab.freq) g.push("frequency"); if (!tab.inj) g.push("injuries");
   return g;
@@ -262,14 +266,17 @@ export const setupComplete = (tab) => setupGaps(tab).length === 0;
 // all: every session of the coach (any month), sorted by date, for first-session, break and
 // working-day checks. month: "YYYY-MM". tabs: the coach's parsed tabs. match: matchTabs result.
 // log: the logging record. coach: name. nowIso: the time of this read.
-export function scoreCoachMonth({ all, work: workIn, month, tabs, match, log, coach, nowIso }) {
+// own(clientKey): true when the Clients file lists the client under this coach, false when it does
+// not (a cover, or a new client not entered yet), null when unknown. A session with no tab for a
+// client who is not the coach's own is not scored: it is counted apart (notOwn) and listed.
+export function scoreCoachMonth({ all, work: workIn, month, tabs, match, log, coach, nowIso, own }) {
   const work = workIn || [...new Set(all.map((s) => s.date))].sort();
   const nextWork = (d) => work.find((x) => x > d) || null;
   const byClient = {};
   all.forEach((s) => (byClient[s.client] = byClient[s.client] || []).push(s));
   const from = log && log.from ? log.from.slice(0, 10) : null;
   const rows = {}; let pts = 0, n = 0, pending = 0;
-  const c = { logged: 0, current: 0, setup: 0, grace: 0, noTab: 0 };
+  const c = { logged: 0, current: 0, setup: 0, grace: 0, noTab: 0, notOwn: 0 };
   for (const client of Object.keys(byClient)) {
     const list = byClient[client];
     const ti = match.byClient[client], tab = ti != null ? tabs[ti] : null;
@@ -282,12 +289,13 @@ export function scoreCoachMonth({ all, work: workIn, month, tabs, match, log, co
       const counted = from && s.date > from;
       if (counted) k++;
       if (s.date.slice(0, 7) !== month) continue;
-      const r = rows[client] = rows[client] || { client, tab: tab ? tab.tab : null, n: 0, pts: 0, late: 0, noTab: 0, old: 0, grace: 0, pend: 0, setup: tab ? setupGaps(tab) : [] };
+      const r = rows[client] = rows[client] || { client, tab: tab ? tab.tab : null, n: 0, pts: 0, late: 0, noTab: 0, old: 0, grace: 0, pend: 0, notOwn: 0, setup: tab ? setupGaps(tab) : [] };
       if (dayN(s.date) - dayN(start) < GRACE_DAYS) { r.grace++; c.grace++; continue; }
       const nw = nextWork(s.date), due = nw ? endOfDubaiDay(nw) : null;
       // Has a programme: the tab was there by the deadline.
       const hasTab = tab && rec && (rec.first <= (log.from || "") || !due || rec.first <= due);
       if (!hasTab) {
+        if (!tab && own && own(client) === false) { r.notOwn++; c.notOwn++; continue; }
         if (!due || due > nowIso) { if (!tab) { r.pend++; pending++; continue; } }
         r.n++; n++; r.noTab++; c.noTab++; continue;
       }
@@ -341,7 +349,10 @@ export function sessionsOf(periods, coach, now, today) {
   out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   return { sessions: out, work: [...work].sort() };
 }
-export function buildProgramScores({ files, periods, now, today, state, nowIso, known, links = {}, firstMonth = FIRST_MONTH }) {
+// rosters: the Clients file's list by coach ({ coach: [[name, status]] }, status a/s active,
+// r renewal due, n not started, e ended), or null when the Clients file was not read.
+const fitsName = (a, b) => { const x = clientWords(a), y = clientWords(b); return fit(x, y) >= 2 || fit(y, x) >= 2; };
+export function buildProgramScores({ files, periods, now, today, state, nowIso, known, links = {}, rosters = null, firstMonth = FIRST_MONTH }) {
   const report = { from: null, files: [] }, scores = {};
   let st = state && state.v === 1 ? state : null, changed = false;
   const byCoach = {};
@@ -376,9 +387,19 @@ export function buildProgramScores({ files, periods, now, today, state, nowIso, 
     // The coach's clients of the last 3 months, for linking a tab by hand; and the tabs linked so.
     fr.clients = [...names].sort();
     fr.linked = tabs.filter((t, i) => match.tabOf[i] != null && lk[clientKey(t.tab)]).map((t) => ({ tab: t.tab, client: lk[clientKey(t.tab)] }));
+    // The Clients file: whose clients are this coach's own, and which of the active ones have no tab.
+    const rl = rosters ? (rosters[coach] || []) : null, ownCache = {};
+    const own = rl ? (k) => (k in ownCache ? ownCache[k] : (ownCache[k] = rl.some((x) => fitsName(x[0], k)))) : null;
+    if (rl) {
+      const tabNames = tabs.filter((t, i) => match.tabOf[i] != null).flatMap((t, i) => [t.tab, t.name, match.names[match.tabOf[tabs.indexOf(t)]]].filter(Boolean));
+      const first = {}; for (const x of sessions) if (!first[x.client]) first[x.client] = x.date;
+      fr.activeNoTab = rl.filter((x) => (x[1] === "a" || x[1] === "s") && !tabNames.some((n) => fitsName(x[0], n)))
+        .map((x) => { const k = Object.keys(first).find((q) => fitsName(x[0], q)); const d = k ? first[k] : null;
+          return { client: x[0], since: d, grace: !!d && dayN(nowIso.slice(0, 10)) - dayN(d) < GRACE_DAYS }; });
+    }
     for (const p of months) {
       if (!(periods[p] && periods[p][coach])) continue;
-      const r = scoreCoachMonth({ all: sessions, work, month: p, tabs, match, log: st, coach, nowIso });
+      const r = scoreCoachMonth({ all: sessions, work, month: p, tabs, match, log: st, coach, nowIso, own });
       if (r.n || r.pending) (scores[p] = scores[p] || {})[coach] = { pct: r.pct == null ? null : Math.round(r.pct * 10) / 10, n: r.n, pts: Math.round(r.pts), pending: r.pending, counts: r.counts,
         rows: r.rows.map((x) => ({ ...x, client: match.names[x.client] || x.client, pts: Math.round(x.pts) })) };
     }

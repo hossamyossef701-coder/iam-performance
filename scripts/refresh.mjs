@@ -404,7 +404,7 @@ async function main() {
 
   // 3. The assessment tracker, when a link for it is configured. A failure here never
   //    stops the run: the coach figures are the point, assessments are an addition.
-  let assess = null, assessReport = null, assessRows = [], hcRoster = null;
+  let assess = null, assessReport = null, assessRows = [], hcRoster = null, rosterAll = null;
   // The Assessments tab of the Clients file comes first; the separate tracker file is read only
   // when the Clients file has no such tab (or none of its rows could be used).
   const fromTab = assessTab && assessTab.length ? parseAssessments(assessTab) : null;
@@ -499,6 +499,7 @@ async function main() {
       }
       // The Head coach page: the client lists alone, under its own passphrase.
       // Written further down, once the training programmes are read (they go on it too).
+      rosterAll = ov.roster;
       hcRoster = { ...ov.roster }; delete hcRoster.Hossam;   // the Fitness Director's own clients stay off it
       if (same) L.log("Overview: same figures as the last read, not rewritten.");
       else {
@@ -573,7 +574,7 @@ async function main() {
       const readEnc = async (name) => { try { return await decryptJSON(JSON.parse(fs.readFileSync(path.join(OUT, name), "utf8")), PASS); } catch { return null; } };
       const known = [...new Set(Object.values(periods).flatMap((o) => Object.keys(o)))];
       const review = await readProgReview();
-      const r = buildProgramScores({ files: pf, periods, now, today, state: await readEnc("prog-log.enc.json"), nowIso: new Date().toISOString(), known, links: review.links });
+      const r = buildProgramScores({ files: pf, periods, now, today, state: await readEnc("prog-log.enc.json"), nowIso: new Date().toISOString(), known, links: review.links, rosters: rosterAll });
       applyProgReview(r.scores, review);
       if (r.changed) { fs.writeFileSync(path.join(OUT, "prog-log.enc.json"), JSON.stringify(await encryptJSON(r.state, PASS))); LP.log("  prog-log.enc.json written"); }
       prog = r.scores; progReport = r.report;

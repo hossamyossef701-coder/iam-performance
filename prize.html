@@ -23,6 +23,15 @@ document.write('<link rel="manifest" href="./'+f+'.webmanifest"><meta name="appl
 /* The coach's own projection, as on Team Performance: done against projected, the pace mark. */
 .pj-row{display:grid;grid-template-columns:96px minmax(120px,1fr) 140px 150px 52px;gap:4px 16px;align-items:center;padding:9px 0;}
 .pj-row+.pj-row{border-top:1px solid var(--line);}
+/* Training programmes (numbers per coach) */
+.pg-nums{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:4px 0 6px;}
+.pg-nums div{background:var(--panel-2);border:1px solid var(--line-soft);border-radius:9px;padding:8px 10px;}
+.pg-nums span{display:block;font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-faint);line-height:1.4;}
+.pg-nums b{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums;}
+.pg-nums .bad b{color:var(--down);}
+.pg-flag{border:1px solid rgba(225,75,75,.45);background:rgba(225,75,75,.07);border-radius:9px;padding:9px 12px;margin:8px 0;font-size:13px;}
+.pg-flag b{color:var(--down);}
+.prog-lw{white-space:normal;min-width:220px;}
 /* Salary lost: commission lost to sessions cancelled without charge, month by month. */
 .sl-sum{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;padding:2px 0 10px;}
 .sl-sum b{font-family:var(--f-mono);font-size:24px;font-weight:600;color:var(--down);}
@@ -215,7 +224,7 @@ body.v-dir .tiles{grid-template-columns:repeat(6,1fr);}
       <div id="pzWin"></div>
       <div class="pz-set" id="pzSet">
         <span class="lbl">Gate</span>
-        <input type="number" id="pzGate" min="1" max="48" step="0.5" inputmode="decimal" aria-label="Gate, points out of 48"><span class="lbl">of 48 · revenue counts as the same within ±</span>
+        <input type="number" id="pzGate" min="1" max="51" step="0.5" inputmode="decimal" aria-label="Gate, points out of the quarter's maximum"><span class="lbl"><span id="pzOf">of 51</span> · revenue counts as the same within ±</span>
         <input type="number" id="pzRev" min="0" max="10" step="0.5" inputmode="decimal" aria-label="Revenue counts as the same within this percent"><span class="lbl">% · clients at</span>
         <input type="number" id="pzFq" min="1" max="4" step="0.1" inputmode="decimal" aria-label="Clients at this many sessions a week or more"><span class="lbl">+ a week · from</span>
         <select id="pzFrom" aria-label="From quarter"></select>
@@ -300,6 +309,11 @@ body.v-dir .tiles{grid-template-columns:repeat(6,1fr);}
   </div>
 
   <div id="one">
+    <div class="card section" id="progCard" style="display:none">
+      <div class="card-h"><div><div class="k" id="progK">Training programmes</div><div class="t" id="progT"></div></div><span class="unit" id="progU"></span></div>
+      <div class="card-b" id="progB" style="padding-bottom:4px"></div>
+      <div class="scroll"><table class="kt" id="progTbl"></table></div>
+    </div>
     <div class="card section" id="slCard" style="display:none">
       <div class="card-h"><div><div class="k" id="slK">Lost commission</div><div class="t">Commission lost to sessions cancelled without charge</div></div><span class="unit" id="slU"></span></div>
       <div class="card-b" id="slB" style="padding-top:4px"></div>
@@ -785,7 +799,7 @@ function renderOne(){
   bindRows();
   $("kNote").innerHTML="Copy "+r.lab+" puts its "+ks.length+" numbers on the clipboard in the "+"KPI sheet's order: on the KPI sheet's Log tab click the month's first number cell and paste (they go across the row). "+
     "Colours compare each column with the same stretch one period earlier (for the lower-is-better rows a drop is green); the column running is compared to the same day. * = still running. Hover a cell for what it is made of.<br>"+defs();
-  who(c); room(c); renderTalking(c); renderSl(c);
+  who(c); room(c); renderTalking(c); renderSl(c); renderProg(c);
 }
 
 /* The 12 KPIs for the team as one, block by block, the way a coach's own table reads: counts
@@ -821,6 +835,36 @@ function teamTip(b,k){
   if(SUM[k]||TEAM_ADD[k]) return "added up over "+cs.length+" coaches";
   return "the team median of "+cs.length+" coaches";
 }
+// The coach-month in numbers, for the talk with the coach: each check as sessions out of those scored.
+function progNums(x,f){
+  var c=(x&&x.counts)||{}, n=x?x.n:0, of=function(v){ return n?(v||0)+" of "+n:"—"; };
+  var noTabCl=(f&&f.activeNoTab||[]).filter(function(a){ return !a.grace; }).length;
+  var cells=[["Score",x&&x.pct!=null?Math.round(x.pct)+"%":"—"],["Sessions scored",n||0],["Logged on time",of(c.logged)],["Programme current",of(c.current)],["Setup complete",of(c.setup)],
+    ["Sessions, no tab",c.noTab||0,c.noTab],["Active clients, no tab",f&&f.activeNoTab?noTabCl:"—",noTabCl],["Not this coach's client",c.notOwn||0],["First 14 days",c.grace||0],["Still in time to log",x&&x.pending||0]];
+  return '<div class="pg-nums">'+cells.map(function(v){ return "<div"+(v[2]?' class="bad"':"")+"><span>"+v[0]+"</span><b>"+v[1]+"</b></div>"; }).join("")+"</div>";
+}
+// Active clients of this coach in the Clients file with no programme tab (past their first 14 days).
+function progFlag(f,esc){
+  var l=(f&&f.activeNoTab||[]).filter(function(a){ return !a.grace; });
+  return l.length?'<div class="pg-flag"><b>No programme tab · '+l.length+"</b> · "+l.map(function(a){ return esc(a.client); }).join(", ")+"</div>":"";
+}
+function progWhy(r){ var t=[]; if(r.noTab) t.push(r.noTab+" without a programme tab"); if(r.late) t.push(r.late+" not logged on time"); if(r.old) t.push(r.old+" past its weeks or no start date"); if(r.setup&&r.setup.length&&r.n) t.push("setup: "+r.setup.join(", ")); if(r.notOwn) t.push(r.notOwn+" not under this coach in the Clients file (cover, or not entered yet) · not scored"); if(r.grace) t.push(r.grace+" in the first 14 days"); if(r.pend) t.push(r.pend+" still in time to log"); return t.join(" · "); }
+/* The coach's training programmes for the month chosen at the top, to talk through with them.
+   Read only: the head coach checks and confirms the score on the Head coach page, and only the
+   confirmed score counts in the KPI. */
+function renderProg(c){
+  var card=$("progCard"), P=(D.live.prog||{})[month], x=P&&P[c], rep=D.live.progReport, f=rep&&rep.files?rep.files.filter(function(r){ return r.coach===c&&!r.ignored; })[0]:null;
+  if(!x&&!f){ card.style.display="none"; return; }
+  card.style.display="";
+  $("progK").textContent="Training programmes · "+c;
+  $("progT").textContent=C.label(month)+(month===now()?" so far":"")+(month<"2027-01"?" · trial":"");
+  $("progU").textContent=x&&x.ok?"confirmed "+Math.round(x.ok.pct)+"% · "+(x.ok.at||""):(month<now()?"not confirmed yet":"");
+  $("progB").innerHTML=progNums(x,f)+progFlag(f,esc)+(f?"":'<div class="pg-flag"><b>No programme file found</b></div>');
+  var rows=x?x.rows.slice().sort(function(a,b){ return (a.n?a.pts/a.n:101)-(b.n?b.pts/b.n:101)||a.client.localeCompare(b.client); }):[];
+  $("progTbl").innerHTML='<thead><tr><th class="l">Client</th><th class="l">Programme tab</th><th>Sessions</th><th>Score</th><th class="l">Lost points</th></tr></thead><tbody>'+
+    (rows.length?rows.map(function(r){ return '<tr><td class="l">'+esc(r.client)+'</td><td class="l">'+(r.tab?esc(r.tab):'<span class="down">none</span>')+'</td><td class="v">'+r.n+'</td><td class="v">'+(r.n?Math.round(r.pts/r.n)+"%":'<span class="dim">—</span>')+'</td><td class="l prog-lw dim">'+esc(progWhy(r))+"</td></tr>"; }).join(""):'<tr><td class="l dim" colspan="5">No sessions scored.</td></tr>')+"</tbody>";
+}
+
 function renderTeamKpis(){
   var ks=KEYS(), n=NCOL[span], bs=blocks(n), r=reviewed();
   if(bs[bs.length-1].part&&span!=="m"&&span!=="y") bs=blocks(n+1);
@@ -1319,17 +1363,25 @@ function clientList(c){
 /* ---------- The quarterly prize ----------
    Balanced KPIs, one coach at a time, month by month: 1 point for a KPI better than the month
    before, 0.5 for exactly the same while holding a rise (it keeps earning 0.5 while the gain
-   holds), 0 otherwise; referrals 2 points each, up to 6 a month. A quarter adds its three months (out of 48). Coaches at the gate or more pass;
+   holds), 0 otherwise; referrals 2 points each, up to 6 a month. A quarter adds its three months (out of PZ_MAX). Coaches at the gate or more pass;
    of those, the highest revenue for the quarter wins 1,000 AED; nobody at 15 = no prize. The
    prize runs from Q1 2027; the 2026 quarters are a trial on the same data. */
-var PRIZE={start:"2027-01", gate:15, amount:1000,
+var PRIZE={start:"2027-01", gate:18, amount:1000,
   out:["Ivan","Hossam"],                       // not in the prize, not listed
   from:{Kartik:"2027-04"},                     // first quarter a coach takes part in (6 months after joining)
   allFrom:"2027-01"};                          // everyone already on the team takes part from Q1 2027
 var PZ_KEYS=["rev","proj","p3","less","kept","early","conv","nw","chg","ref","prog","cov"];
 var PZ_BEST={p3:100,kept:100,early:100,conv:100,chg:100,less:0,prog:100};
 var PROG_SAME=2;   // the programme score within ±2 points of the month before counts as the same
-var PZ_MAX=48;   // a quarter: 3 months x (10 KPIs at 1 point + referrals up to 6); client coverage comes on top
+// The training programme score is worth PROG_PTS: 2 when better than the month before or reaching
+// the best (100%), half that when holding. Change PROG_PTS to raise it (the maximum follows).
+var PROG_PTS=2;
+// Fewer confirmed scored sessions than this in a month: the score is shown, but earns 0 points.
+var PROG_MIN=10;
+function progN(c,m){ var x=D.live.prog&&D.live.prog[m]&&D.live.prog[m][c]; return x&&x.ok?x.ok.n:0; }
+// Each KPI's full points in a month (referrals: up to REF_CAP).
+function pzFull(k){ return k==="prog"?PROG_PTS:k==="ref"?REF_CAP:1; }
+var PZ_MAX=3*(9+PROG_PTS+6);   // a quarter: 3 months x (9 KPIs at 1 point + programme score + referrals up to 6); client coverage comes on top
 var REF_PTS=2, REF_CAP=6;   // referrals: 2 points for each referred client who bought, up to 6 a month
 // The names on the coaches' KPI sheet.
 var PZ_NAME={rev:"Revenue (AED)",proj:"Projection reached (%)",p3:"Clients at 1.8+ a week (%)",less:"Clients training less often",kept:"Existing clients still with us (%)",early:"Renewed by expiry + 7 days (%)",conv:"Assessments converted (%)",nw:"New clients",chg:"Charged sessions (%)",ref:"Referrals",prog:"Training programme score",cov:"Client coverage"};
@@ -1352,7 +1404,7 @@ function pzPoints(c){
   var ps=Object.keys(D.live.periods).sort().filter(function(p){ return p>="2025-11"&&p<now(); }), out={}, prev={}, prevV={};
   var prevM=null;
   ps.forEach(function(m){
-    var any=false, pts={}, vals={};
+    var any=false, pts={}, vals={}, few=false;
     PZ_KEYS.forEach(function(k){ vals[k]=rnd(k,agg(c,[m],k)); if(vals[k]!=null&&k!=="prog"&&k!=="cov") any=true; });
     PZ_KEYS.forEach(function(k){
       if(!any){ pts[k]=null; return; }
@@ -1362,6 +1414,7 @@ function pzPoints(c){
       if(k==="prog"&&m<"2026-11"){ pts[k]=1; return; }
       if(k==="prog"&&m<"2027-01"){ pts[k]=0; return; }
       if(k==="prog"&&vals[k]==null){ pts[k]=0; return; }
+      if(k==="prog"&&progN(c,m)<PROG_MIN){ pts[k]=0; few=true; return; }
       // Projection reached: not against the month before but against the band - 85-115% = 1,
       // over 115% = 0.5 (projected low), under 85% or no projection = 0. Before projections began
       // (Nov 2026): full marks in the trial.
@@ -1381,8 +1434,9 @@ function pzPoints(c){
       var cmp=k==="rev"?revCmp(a,b,revSameFor(qOf(m))):k==="prog"?(Math.abs(a-b)<=PROG_SAME?0:a>b?1:-1):(a>b?1:a<b?-1:0); if(better(k)==="Lower") cmp=-cmp;
       pts[k]=cmp===1?1:(cmp===0?((prev[k]||0)>0?0.5:0):0);
     });
+    if(pts.prog!=null) pts.prog*=PROG_PTS;
     var sc=null; if(any){ sc=0; PZ_KEYS.forEach(function(k){ if(pts[k]!=null) sc+=pts[k]; }); }
-    out[m]={pts:pts,vals:vals,score:sc}; prev=pts; prevV=vals; prevM=m;
+    out[m]={pts:pts,vals:vals,score:sc,few:few}; prev=pts; prevV=vals; prevM=m;
   });
   return (pzCache[c]=out);
 }
@@ -1413,7 +1467,7 @@ function pzQuarter(q){
     ms.forEach(function(m){ var r=parts(c,[m],"rev"); if(r) rev+=r.n; });
     var from=pzFrom(c,trial), elig=from<=ms[0];
     var stay=ms[2]<np?pzStay(c,q):"na";
-    return {c:c,sc:sc,tot:tot,rev:rev,elig:elig,from:from,pass:tot>=gateFor(q),possible:tot+(10+REF_CAP)*left,stay:stay};
+    return {c:c,sc:sc,tot:tot,rev:rev,elig:elig,from:from,pass:tot>=gateFor(q),possible:tot+(9+PROG_PTS+REF_CAP)*left,stay:stay};
   });
   rows.sort(function(a,b){ return b.rev-a.rev; });
   var pool=rows.filter(function(r){ return r.elig&&r.pass&&r.stay!=="left"; });
@@ -1423,7 +1477,7 @@ function pzQuarter(q){
 function pzHard(c,year){
   var P=pzPoints(c), st=[];
   ["rev","p3","less","kept","early","conv","nw","chg"].concat(year>="2027"?["proj"]:[]).forEach(function(k){
-    var n=0, ones=0; Object.keys(P).forEach(function(m){ if(m.slice(0,4)!==year) return; var v=P[m].pts[k]; if(v==null) return; n++; if(v===1) ones++; });
+    var n=0, ones=0; Object.keys(P).forEach(function(m){ if(m.slice(0,4)!==year) return; var v=P[m].pts[k]; if(v==null) return; n++; if(v===pzFull(k)||(k!=="ref"&&v>=pzFull(k))) ones++; });
     if(n>=3) st.push({k:k,n:n,ones:ones,r:ones/n});
   });
   st.sort(function(a,b){ return a.r-b.r||b.n-a.n; });
@@ -1435,6 +1489,7 @@ function pzForm(qn){
   var keep=$("pzFrom").value; $("pzFrom").innerHTML=fq.map(function(x,i){ return '<option value="'+x+'">'+qLabel(x)+(i===0?" (running)":"")+"</option>"; }).join("");
   if(fq.indexOf(keep)>=0) $("pzFrom").value=keep;
   if(document.activeElement!==$("pzGate")) $("pzGate").value=gateFor($("pzFrom").value);
+  $("pzGate").max=PZ_MAX; $("pzOf").textContent="of "+PZ_MAX;
   if(document.activeElement!==$("pzRev")) $("pzRev").value=revSameFor($("pzFrom").value);
   if(document.activeElement!==$("pzFq")) $("pzFq").value=freqFor($("pzFrom").value);
   var g=PZ_SET.gates||{}, rv=PZ_SET.revSame||{}, fqs=PZ_SET.freq||{}, ks=Object.keys(g).concat(Object.keys(rv)).concat(Object.keys(fqs)).filter(function(k,i,a){ return a.indexOf(k)===i; }).sort();
@@ -1563,7 +1618,7 @@ function renderPrize(){
   $("pzTbl").innerHTML=head+"<tbody>"+body+"</tbody>";
   pzForm(qn);
   covForm();
-  $("pzNote").textContent="Click a coach for each KPI's points and the three KPIs they find hardest. Points: 1 = better than the month before, 0.5 = the same while holding a rise, 0 = otherwise; revenue within ±"+revSameFor(pzQ)+"% of the month before counts as the same. Referrals: 2 points for each referred client who bought, up to 6 a month (3 or more). Client coverage: the points entered below, only in a month with leave or cover (up to 2 on leave, 1 for a covering report), on top of the 48. Holding the best possible value (100%, nobody training less often) scores 0.5 every month. "+
+  $("pzNote").textContent="Click a coach for each KPI's points and the three KPIs they find hardest. Points: 1 = better than the month before, 0.5 = the same while holding a rise, 0 = otherwise; revenue within ±"+revSameFor(pzQ)+"% of the month before counts as the same. Referrals: 2 points for each referred client who bought, up to 6 a month (3 or more). Client coverage: the points entered below, only in a month with leave or cover (up to 2 on leave, 1 for a covering report), on top of the "+PZ_MAX+". Training programme score: "+PROG_PTS+" points when better than the month before or at 100%, "+(PROG_PTS/2)+" when holding; only the score the head coach confirmed counts, and a month with fewer than "+PROG_MIN+" sessions scored earns 0 (marked few). Holding the best possible value (100%, nobody training less often) scores 0.5 every month. "+
     "Projection reached is scored on its own: the clients projected on the 3rd alone over 115% = 0.5 (projected low); otherwise, with new, returning and covered clients added, 85% or more = 1; under 85% or no projection = 0. Training programme score: 0 in Nov and Dec 2026, scored from Jan 2027"+(R.trial?"; in the trial before Nov 2026, both count as full marks":"")+". The month running is not scored until it ends. "+
     (R.trial?"Trial: a coach takes part from 6 months after their first month on the sheets.":"Everyone on the team takes part from Q1 2027; Kartik from Q2 2027; a new coach 6 months after joining.")+
     " A coach who leaves before the end of the first week of the next quarter gets no prize (read from the sheets: no session on or after the 8th).";
@@ -1573,7 +1628,9 @@ function renderPrize(){
     var P=pzPoints(r.c), done=R.ms.filter(function(m){ return m<np; });
     var t='<table class="pz-k"><tr><th class="l">KPI</th>'+done.map(function(m){ return "<th>"+lab(m)+"</th>"; }).join("")+"</tr>"+
       PZ_KEYS.map(function(k){ return '<tr><td class="l">'+esc(PZ_NAME[k])+"</td>"+done.map(function(m){ var o=P[m], v=o?o.pts[k]:null, x=o?o.vals[k]:null;
-        return '<td class="'+(v>=1?"p1":v===0.5?"p5":v===0?"p0":"")+'" title="'+(x==null?"no figure":show(k,x).replace(/<[^>]+>/g,""))+'">'+(v==null?"—":v)+"</td>"; }).join("")+"</tr>"; }).join("")+"</table>";
+        var full=k==="ref"||k==="cov"?1:pzFull(k);
+        var fw=k==="prog"&&o&&o.few;
+        return '<td class="'+(v>=full?"p1":v>0?"p5":v===0?"p0":"")+'" title="'+(x==null?"no figure":show(k,x).replace(/<[^>]+>/g,""))+(fw?" · fewer than "+PROG_MIN+" sessions scored, 0 points":"")+'">'+(v==null?"—":v+(fw?" <span class=\"dim\">few</span>":""))+"</td>"; }).join("")+"</tr>"; }).join("")+"</table>";
     var h=pzHard(r.c,R.ms[0].slice(0,4));
     t+=h.length?'<div class="pz-rule">Hardest to score a full point in '+R.ms[0].slice(0,4)+": "+h.map(function(x){ return esc(PZ_NAME[x.k])+" · "+x.ones+" of "+x.n+" months"; }).join(" · ")+"</div>":"";
     d.firstChild.innerHTML=t; d.style.display="";
