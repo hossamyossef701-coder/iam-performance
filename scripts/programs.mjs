@@ -357,7 +357,11 @@ export function sessionsOf(periods, coach, now, today) {
 }
 // rosters: the Clients file's list by coach ({ coach: [[name, status]] }, status a/s active,
 // r renewal due, n not started, e ended), or null when the Clients file was not read.
-const fitsName = (a, b) => { const x = clientWords(a), y = clientWords(b); return fit(x, y) >= 2 || fit(y, x) >= 2; };
+// Loose on purpose: the Clients file has full names ("Rouba Al Rostmani"), the sheets and tabs
+// often the first name alone ("Rouba (24)", "Rouba"). One name fitting the other is enough here,
+// so a client is never flagged as having no tab, or her sessions treated as not the coach's own,
+// only because one side has the surname and the other does not.
+const fitsName = (a, b) => { const x = clientWords(a), y = clientWords(b); return fit(x, y) >= 1 || fit(y, x) >= 1; };
 export function buildProgramScores({ files, periods, now, today, state, nowIso, known, links = {}, rosters = null, firstMonth = FIRST_MONTH }) {
   const report = { from: null, files: [] }, scores = {};
   let st = state && state.v === 1 ? state : null, changed = false;
@@ -397,7 +401,9 @@ export function buildProgramScores({ files, periods, now, today, state, nowIso, 
     const rl = rosters ? (rosters[coach] || []) : null, ownCache = {};
     const own = rl ? (k) => (k in ownCache ? ownCache[k] : (ownCache[k] = rl.some((x) => fitsName(x[0], k)))) : null;
     if (rl) {
-      const tabNames = tabs.filter((t, i) => match.tabOf[i] != null).flatMap((t, i) => [t.tab, t.name, match.names[match.tabOf[tabs.indexOf(t)]]].filter(Boolean));
+      // Every client tab counts, matched or not: a tab is there even when the dashboard could not
+      // decide which sheet client it belongs to.
+      const tabNames = tabs.flatMap((t, i) => t.skip ? [] : [t.tab, t.name, match.tabOf[i] != null ? match.names[match.tabOf[i]] : null].filter(Boolean));
       const first = {}; for (const x of sessions) if (!first[x.client]) first[x.client] = x.date;
       fr.activeNoTab = rl.filter((x) => (x[1] === "a" || x[1] === "s") && !tabNames.some((n) => fitsName(x[0], n)))
         .map((x) => { const k = Object.keys(first).find((q) => fitsName(x[0], q)); const d = k ? first[k] : null;
