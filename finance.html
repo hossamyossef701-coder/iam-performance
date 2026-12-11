@@ -356,6 +356,10 @@ body.notes .dnote{display:block;}
       <option value="avg12">vs 12-month average</option>
       <option value="since2025-10">vs average since Oct 2025</option>
       <option value="since2024-06">vs average since Jun 2024</option>
+      <option value="avg24">vs average month since Jun 2024, same point</option>
+      <option value="avg24full">vs average month since Jun 2024, full</option>
+      <option value="avgytd">vs average month this year, same point</option>
+      <option value="avgytdfull">vs average month this year, full</option>
       <option value="none">no comparison</option>
     </select>
     <button id="btnNotes">Notes</button>
@@ -668,6 +672,10 @@ function sameMonthLastYear(p){
 // The same calendar month in every earlier year on record (from an anchor month, if given):
 // November against every November before it.
 function isSameMo(m){ return m==="samemo"||m==="samemo24"; }
+// Averages of the whole team month by month (leavers included in the months they worked), like
+// the same-month comparisons: every month since Jun 2024, or every month of this year before this one.
+function isTeamAvg(m){ return isSameMo(m)||m==="avg24"||m==="avg24full"||m==="avgytd"||m==="avgytdfull"; }
+function isFull(m){ return m==="prev"||m==="yoyfull"||m==="avg24full"||m==="avgytdfull"; }
 function sameMonthAllYears(p,anchor){
   return PERIODS.filter(function(q){ return q<p&&q.slice(5,7)===p.slice(5,7)&&(!anchor||q>=anchor); });
 }
@@ -705,6 +713,8 @@ function basisPeriods(p){
   if(m==="yoy"||m==="yoyfull") return sameMonthLastYear(p);
   if(m==="samemo") return sameMonthAllYears(p,null);
   if(m==="samemo24") return sameMonthAllYears(p,"2024-06");
+  if(m==="avg24"||m==="avg24full") return periodsSince("2024-06",p);
+  if(m==="avgytd"||m==="avgytdfull") return periodsSince(p.slice(0,4)+"-01",p);
   if(m==="avg3") return prevPeriods(p,3);
   if(m==="avg6") return prevPeriods(p,6);
   if(m==="avg12") return prevPeriods(p,12);
@@ -772,7 +782,7 @@ function basis(p,coach,only){
   // comparisons disagree by the difference between the two months.
   // Only a part-month is measured against part of an earlier one. Reading the whole month
   // as entered is a projection, so it is weighed against whole months.
-  var partial=toDate(p) && ui.compare!=="prev" && ui.compare!=="yoyfull";
+  var partial=toDate(p) && !isFull(ui.compare);
   var day=daysUsed(p), any=false;
   list.forEach(function(q){
     var m=metrics(q,coach); if(!m) return;
@@ -817,7 +827,7 @@ function teamTotals(p,useBasis){   // p is needed for the day count
   // (Single earlier periods only: an average over several months would count a leaver's one month as their average.)
   var bl=useBasis?basisPeriods(p):[];
   // Same month in earlier years: the team then (leavers included), averaged year by year.
-  if(useBasis&&isSameMo(ui.compare)&&bl.length) return sameMoTeam(p,bl);
+  if(useBasis&&isTeamAvg(ui.compare)&&bl.length) return sameMoTeam(p,bl);
   if(bl.length===1) bl.forEach(function(q){ coachesIn(q).forEach(function(c){ if(cs.indexOf(c)<0) cs.push(c); }); });
   cs.forEach(function(c){
     var m=useBasis?basis(p,c):metrics(p,c);
