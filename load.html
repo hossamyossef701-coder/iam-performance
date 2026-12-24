@@ -124,12 +124,12 @@ body.v-fin #tenday,body.v-ceo #tenday{display:block;}
 /* Month to month (Finance and Overview only): a year a row, a month a column, the change on the month before. */
 #heat{display:none;margin:0 0 16px;}
 body.v-fin #heat,body.v-ceo #heat{display:block;}
-.hm-tbl{min-width:900px;border-collapse:separate;border-spacing:3px;table-layout:fixed;}
+.hm-tbl{min-width:980px;border-collapse:separate;border-spacing:3px;table-layout:fixed;}
 .hm-tbl th,.hm-tbl td{text-align:center;padding:8px 2px;border:none;cursor:default;}
-.hm-tbl th:first-child,.hm-tbl td:first-child{width:62px;text-align:left;}
-.hm-tbl td{font-size:13.5px;font-weight:600;border-radius:6px;line-height:1.3;}
-.hm-tbl td small{display:block;font-size:10px;font-weight:400;color:var(--ink-soft);}
-.hm-tbl tr td:first-child,.hm-tbl tbody tr:hover td:first-child{background:var(--panel);border-radius:0;box-shadow:-4px 0 0 var(--panel),0 2px 0 var(--panel),0 -2px 0 var(--panel);}
+.hm-tbl th:first-child,.hm-tbl td:first-child{width:62px;text-align:left;font-size:13.5px;}
+.hm-tbl td{font-size:15px;font-weight:600;border-radius:6px;line-height:1.3;}
+.hm-tbl td small{display:block;font-size:10.5px;font-weight:400;color:#d3cdc8;}
+.hm-tbl tr td:first-child,.hm-tbl tbody tr:hover td:first-child{z-index:1;background:var(--panel);border-radius:0;box-shadow:-4px 0 0 var(--panel),0 2px 0 var(--panel),0 -2px 0 var(--panel);}
 .hm-tbl td.run{outline:1px dashed var(--ink-soft);outline-offset:-1px;}
 .hm-tbl tfoot td,.hm-tbl tfoot td:first-child{border:none;background:var(--panel);}
 .hm-foot{font-family:var(--f-mono);font-size:10.5px;color:var(--ink-faint);margin:6px 0 2px;}
@@ -1527,11 +1527,13 @@ function renderTen(q){
    The team's month against the month before, laid out like a table of monthly returns: a year a
    row, a month a column, greener for a bigger rise and redder for a bigger fall. The month still
    running is measured to date against the same days of the month before (unless "Whole month" is
-   on) and is left out of the average. Starts at Jun 2024, the first complete month. */
+   on) and is left out of the average. The figure leads, the change sits under it. Starts at Jun 2024, the first complete month. */
 function heatData(key){
   var now=currentPeriod(), out={};
-  PERIODS.filter(function(q){ return q>TD_FROM&&q<=now; }).forEach(function(q){
-    var b=prevP(q,1); if(!DATA[b]) return;
+  PERIODS.filter(function(q){ return q>=TD_FROM&&q<=now; }).forEach(function(q){
+    var b=prevP(q,1);
+    // The first month has only its figure: the records before it are incomplete.
+    if(q===TD_FROM||!DATA[b]){ var f=teamTotals(q,false); if(f.n&&f[key]) out[q]={v:f[key],was:null,p:null}; return; }
     var t=teamTotals(q,false), w=teamTotals(b,false), day=toDate(q)?daysUsed(q):null, was=w[key];
     if(day){ was=0; coachesIn(b).forEach(function(c){ var sd=sameDayRows(b,c,day), m=DATA[b][c]; was+=sd?sd[key]:(m[key]||0)*Math.min(1,day/monthDays(b)); }); }
     if(!t.n||!was) return;
@@ -1539,15 +1541,15 @@ function heatData(key){
   });
   return out;
 }
-function heatText(p){ var r=Math.round(p*10)/10; return (r>0?"+":r<0?"−":"")+Math.abs(r).toFixed(1)+"%"; }
-function heatBg(p){ var a=Math.min(1,Math.abs(p)/30)*0.5+0.1; return Math.abs(p)<0.05?"var(--panel-2)":p>0?"rgba(94,184,122,"+a.toFixed(2)+")":"rgba(225,75,75,"+a.toFixed(2)+")"; }
+function heatText(p){ if(p==null) return "&nbsp;"; var r=Math.round(p*10)/10; return (r>0?"+":r<0?"−":"")+Math.abs(r).toFixed(1)+"%"; }
+function heatBg(p){ if(p==null) return "var(--panel-2)"; var a=Math.min(1,Math.abs(p)/30)*0.5+0.1; return Math.abs(p)<0.05?"var(--panel-2)":p>0?"rgba(94,184,122,"+a.toFixed(2)+")":"rgba(225,75,75,"+a.toFixed(2)+")"; }
 function renderHeat(){
   var el=document.getElementById("heat"); if(!el) return;
   if((PAGE!=="fin"&&PAGE!=="ceo")||!LIVE){ el.innerHTML=""; return; }
   var key=ui.hm==="s"?"s":"r", D=heatData(key), ks=Object.keys(D).sort(), run=null;
   if(!ks.length){ el.innerHTML=""; el.style.display="none"; return; }
   el.style.display="";
-  var fig=key==="r"?function(v){ return Math.round(v/1000).toLocaleString("en-US")+"k"; }:function(v){ return fmtInt(v); }, full=key==="r"?fmtInt:fmtSess;
+  var full=key==="r"?fmtInt:fmtSess;
   var years=ks.map(function(q){ return q.slice(0,4); }).filter(function(y,i,a){ return a.indexOf(y)===i; }).reverse(), mm=MONTHS.map(function(_,i){ return (i<9?"0":"")+(i+1); });
   var h='<div class="proj-head"><span class="k">Month to month · team '+(key==="r"?"revenue AED":"sessions")+'</span><span class="seg sm" id="segHm"><button type="button" data-v="r"'+(key==="r"?' class="on"':"")+'>Revenue</button><button type="button" data-v="s"'+(key==="s"?' class="on"':"")+'>Sessions</button></span></div>';
   h+='<div class="scroll"><table class="hm-tbl"><thead><tr><th></th>'+MONTHS.map(function(m){ return "<th>"+m+"</th>"; }).join("")+"</tr></thead><tbody>";
@@ -1555,13 +1557,14 @@ function renderHeat(){
     h+="<tr><td>"+y+"</td>"+mm.map(function(m){
       var q=y+"-"+m, d=D[q]; if(!d) return "<td></td>";
       if(d.run) run=[q,d];
-      var b=prevP(q,1), tip=label(q)+(d.day?" to day "+d.day:"")+": "+full(d.v)+" · "+label(b)+(d.day?" to day "+d.day:"")+": "+full(d.was);
-      return '<td'+(d.run?' class="run"':"")+' style="background:'+heatBg(d.p)+'" title="'+tip+'">'+heatText(d.p)+"<small>"+fig(d.v)+"</small></td>";
+      var b=prevP(q,1), tip=label(q)+(d.day?" to day "+d.day:"")+": "+full(d.v)+(d.was==null?"":" · "+label(b)+(d.day?" to day "+d.day:"")+": "+full(d.was));
+      return '<td'+(d.run?' class="run"':"")+' style="background:'+heatBg(d.p)+'" title="'+tip+'">'+fmtInt(d.v)+"<small>"+heatText(d.p)+"</small></td>";
     }).join("")+"</tr>";
   });
   h+='</tbody><tfoot><tr><td>Average</td>'+mm.map(function(m){
-    var v=ks.filter(function(q){ return q.slice(5)===m&&!D[q].run; }).map(function(q){ return D[q].p; }); if(!v.length) return "<td></td>";
-    var a=v.reduce(function(x,z){ return x+z; },0)/v.length; return '<td style="background:'+heatBg(a)+'">'+heatText(a)+"</td>";
+    var v=ks.filter(function(q){ return q.slice(5)===m&&!D[q].run; }).map(function(q){ return D[q]; }); if(!v.length) return "<td></td>";
+    var mean=function(a){ return a.length?a.reduce(function(x,z){ return x+z; },0)/a.length:null; }, a=mean(v.map(function(d){ return d.p; }).filter(function(x){ return x!=null; }));
+    return '<td style="background:'+heatBg(a)+'">'+fmtInt(mean(v.map(function(d){ return d.v; })))+"<small>"+heatText(a)+"</small></td>";
   }).join("")+"</tr></tfoot></table></div>";
   if(run) h+='<p class="hm-foot">'+label(run[0])+(run[1].day?" is to day "+run[1].day+", against the same days of "+label(prevP(run[0],1)):" is the whole month as booked")+". Not in the average.</p>";
   el.innerHTML=h;
