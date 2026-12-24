@@ -64,7 +64,7 @@ const ORDER = (env.FETCH_STRATEGIES || "badger,od,odkey,spshares,zip,rest,browse
 
 if (!SHARE_URL || !PASS) { console.error("SHARE_URL and DATA_PASSPHRASE secrets must both be set."); process.exit(2); }
 const L = makeLogger(SHARE_URL);
-console.log("refresh build 2026-12-06 (training programme score)");  // proves which version the job is running
+console.log("refresh build 2026-12-24 (new and covered clients)");  // proves which version the job is running
 
 // One typed character of difference, so "Shayla" finds "Shyla".
 function near(a, b) {
@@ -312,7 +312,8 @@ async function main() {
         // The fill colour of every cell, as a family (red = last session of a package, green = first,
         // yellow = a charged cancellation, orange = cover...): the same grid as the values.
         const fills = fillGrid(wb.Sheets[t.n]), errs = errGrid(wb.Sheets[t.n]);
-        r = parseCoachSheet(arr, t.p === now ? { cutoffDay: today, fills, errs } : { fills, errs });
+        const rowsWin = t.p >= "2026-12";     // months closed before this keep the sheet's own totals
+        r = parseCoachSheet(arr, t.p === now ? { cutoffDay: today, fills, errs, rowsWin } : { fills, errs, rowsWin });
       } catch (e) {
         entry.errors.push(`${t.p}: this month's tab could not be read (${String(e && e.message || e).slice(0, 80)})`);
         continue;

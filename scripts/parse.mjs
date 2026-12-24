@@ -275,6 +275,60 @@ export function parseCoachSheet(arr, opts) {
     return true;
   };
 
+  // What one day cell says. A cell formatted as a date hands back a Date for a typed 1, so it is
+  // turned back into the number that was typed.
+  const dayNum = (v) => (v instanceof Date ? Math.round((v.getTime() - Date.UTC(1899, 11, 30)) / 864e5) : num(v));
+  // The sessions marked on a row's days, or null when the row has none, or when a day holds a
+  // figure no session mark can be (a total, an amount): such a row is never taken for a client.
+  const marked = (row) => {
+    let t = 0;
+    for (const { c } of dayCols) { const v = dayNum(row[c]); if (v == null) continue; if (v < 0 || v > 3) return null; t += v; }
+    return t > 0 ? t : null;
+  };
+  const isOrange = (r) => { const f = opts && opts.fills && opts.fills[r]; return !!f && (f[nameCol] === "o" || dayCols.some(({ c }) => f[c] === "o" && dayNum((arr[r] || [])[c]) > 0)); };
+
+  // The client rows: every row above the totals that reads as a client, and the ones added during
+  // the month that do not quite: a client being covered or a new client with a word where the price
+  // goes, a name such as "Cover", no name yet or a name in the column beside it, or a row typed
+  // under Group Training or under the totals. What makes them clients is the sessions marked on
+  // their days. "added" counts those, so the sheet's own total, which may not include them, is
+  // not preferred over the rows below.
+  const clientRows = [], added = [], unread = [];
+  {
+    let group = false;
+    for (let r = headerRowIdx + 1; r < arr.length; r++) {
+      const row = arr[r]; if (!row || r === conductedRow) continue;
+      const nm = norm(row[nameCol]);
+      const under = r > clientEnd;
+      if (GROUP_ROW.test(nm)) { group = true; continue; }
+      if (!group && !under && isClientRow(row)) { clientRows.push({ r, row, name: row[nameCol] }); continue; }
+      const m = marked(row);
+      if (m == null) continue;
+      if (/conduct|cancell?ed|total/.test(nm)) continue;
+      // A salary label where the price goes: a line of that block, whatever is beside it.
+      if (/^(bs|cm|bn|ex|extra|tot|min|fin|final|ded|bonus|sgpts?|group.*)\.?$/.test(norm(row[ppsCol]))) continue;
+      const priced = (num(row[ppsCol]) || 0) > 0;
+      let name = row[nameCol];
+      if (!nm) {
+        // No name: the per-day counts under Group Training and under the totals look like this too,
+        // so it has to be in the client block and carry a price or a cover colour.
+        if (group || under || !(priced || isOrange(r))) { if (!group && !under) unread.push(r + 1); continue; }
+        for (let c = nameCol - 1; c >= 0 && !norm(name); c--) if (typeof row[c] === "string" && /[a-z]{2}/i.test(row[c]) && num(row[c]) == null) name = row[c];
+        if (!norm(name)) name = `No name (row ${r + 1})`;
+      } else if (NOT_A_CLIENT.test(nm) && !(priced || isOrange(r))) { if (!under) unread.push(r + 1); continue; }
+      clientRows.push({ r, row, name }); added.push(r + 1);
+    }
+  }
+  // A row's session count and money. Their formulas are missing on a row typed in by hand, or
+  // nothing was typed where they look: then the days say how many, at the row's price.
+  const rowSessions = (row) => { const v = num(row[sessionsCol]); return v ? v : marked(row) ?? v; };
+  const rowMoney = (row) => {
+    const v = num(row[moneyCol]), p = num(row[ppsCol]); if (v) return v;
+    const m = num(row[sessionsCol]) ? null : marked(row);
+    return m != null && p != null ? Math.round(m * p * 100) / 100 : v;
+  };
+  const byHand = clientRows.filter(({ r, row }) => !added.includes(r + 1) && !num(row[sessionsCol]) && marked(row) != null).map((x) => x.r + 1);
+
   // 3. Cancelled sessions. The sheets disagree about where the total goes - an unnamed row
   //    in one file, the Group Training row in another, and in some files no total at all -
   //    so the per-client column is added up instead, and the sheet's own figure is only used
@@ -303,19 +357,12 @@ export function parseCoachSheet(arr, opts) {
   const fills = opts && opts.fills;
   const colours = fills ? { other: {} } : null;
   const markOf = (v) => (v == null || v < 0 ? "." : v === 0 ? "0" : v === 0.5 ? "h" : Number.isInteger(v) && v <= 9 ? String(v) : "x");
-  for (let r = headerRowIdx + 1; r < clientEnd; r++) {
-    const row = arr[r]; if (!row) continue;
-    const nm = norm(row[nameCol]);
-    if (GROUP_ROW.test(nm)) break;
-    if (!nm) continue;                       // a blank line inside the client block is not the end of it
-    // A summary, legend or salary line is not a client. Without this guard a total whose label
-    // the parser did not recognise is added on top of the clients it already totals.
-    if (!isClientRow(row)) continue;
+  for (const { r, row, name } of clientRows) {
     clients++;
     let me = null;                           // this client's entry in people, filled in below
     if (dayCols.length) {
       const m = Array(31).fill(".");
-      for (const { c, d } of dayCols) if (d >= 1 && d <= 31) m[d - 1] = typeof row[c] === "string" && /^\s*c\s*$/i.test(row[c]) ? "c" : markOf(num(row[c]));
+      for (const { c, d } of dayCols) if (d >= 1 && d <= 31) m[d - 1] = typeof row[c] === "string" && /^\s*c\s*$/i.test(row[c]) ? "c" : markOf(dayNum(row[c]));
       let k = null;
       if (fills) {
         const kk = Array(31).fill(".");
@@ -327,11 +374,11 @@ export function parseCoachSheet(arr, opts) {
         }
         k = kk.join("");
       }
-      me = { n: String(row[nameCol]).trim().replace(/\s+/g, " "), p: num(row[ppsCol]), m: m.join(""), k };
+      me = { n: String(name).trim().replace(/\s+/g, " "), p: num(row[ppsCol]), m: m.join(""), k };
       people.push(me);
     }
-    const s = num(row[sessionsCol]); if (s != null) sumS += s;
-    const rv = num(row[moneyCol]); if (rv != null) sumR += rv;
+    const s = rowSessions(row); if (s != null) sumS += s;
+    const rv = rowMoney(row); if (rv != null) sumR += rv;
     const p = num(row[ppsCol]);
     if (p != null && s != null) sumPS += p * s;
     if (p != null && p > maxPrice) maxPrice = p;
@@ -397,9 +444,26 @@ export function parseCoachSheet(arr, opts) {
     if (!sessions && sumS > 0) { sessions = sumS; fellBack.push("session count"); }
     if (!revenue && sumR > 0) { revenue = Math.round(sumR * 100) / 100; fellBack.push("revenue"); }
   }
+  // The sheet's own total can stop short of rows added during the month. Where the caller asks
+  // for it (opts.rowsWin: December 2026 onwards, so months finance has closed do not move), the client rows
+  // are believed when they add to more, the same rows the month-to-date figure is counted from.
+  const shortBy = [];
+  if (!derived && opts && opts.rowsWin) {
+    if (sumS > (sessions || 0) + 0.01) { shortBy.push(`${sessions || 0} sessions`); sessions = sumS; }
+    if (sumR > (revenue || 0) + 5) { shortBy.push(`AED ${Math.round(revenue || 0)}`); revenue = Math.round(sumR * 100) / 100; }
+  }
   const rate = (revenue != null && sessions) ? Math.round((revenue / sessions) * 100) / 100 : null;
 
   const warnings = [];
+  const rowsTxt = (a) => `row${a.length > 1 ? "s" : ""} ${a.join(", ")}`;
+  if (opts && opts.rowsWin) {          // closed months are not annotated: nothing on them is changed
+    if (added.length) warnings.push(`${rowsTxt(added)}: counted from the days marked, though the row is not laid out like the other clients (name, price, or below the client list)`);
+    if (byHand.length) warnings.push(`${rowsTxt(byHand)}: the session count on the row is empty, so the days marked were counted`);
+    { const np = clientRows.filter(({ row }) => marked(row) != null && num(row[ppsCol]) == null).map((x) => x.r + 1);
+      if (np.length) warnings.push(`${rowsTxt(np)}: sessions counted, but there is no price on the row, so no revenue`); }
+    if (unread.length) warnings.push(`${rowsTxt(unread)}: days are marked but there is no name or price, so the row was not counted`);
+  }
+  if (shortBy.length) warnings.push(`the sheet's own total (${shortBy.join(", ")}) misses some client rows, so the rows were added up: ${sumS} sessions, AED ${Math.round(sumR)}`);
   if (fellBack.length) warnings.push(`the totals row carried no ${fellBack.join(" and no ")} — the client rows were added up instead`);
   if (!derived && !fellBack.includes("session count") && sessions != null && Math.abs(sumS - sessions) > 0.5) warnings.push(`sessions: sheet total ${sessions}, client rows add to ${sumS}`);
   if (!derived && !fellBack.includes("revenue") && revenue != null && Math.abs(sumR - revenue) > 5) warnings.push(`revenue: sheet total ${revenue}, client rows add to ${Math.round(sumR)}`);
@@ -457,14 +521,10 @@ export function parseCoachSheet(arr, opts) {
     } else {
       const upTo = dayCols.filter((x) => x.d <= cutoff);
       let mS = 0, mR = 0, mX = 0, marks = 0, odd = 0;
-      for (let r = headerRowIdx + 1; r < clientEnd; r++) {
-        const row = arr[r]; if (!row) continue;
-        const nm = norm(row[nameCol]);
-        if (GROUP_ROW.test(nm)) break;
-        if (!isClientRow(row)) continue;
+      for (const { row } of clientRows) {
         const price = num(row[ppsCol]);
         for (const { c } of upTo) {
-          const v = num(row[c]);
+          const v = dayNum(row[c]);
           if (v == null) continue;             // an empty day is simply no session
           marks++;
           // Matching the sheet's own rule: a 1 is a session held, an exact 0 is a session

@@ -587,4 +587,41 @@ if (failures) { console.error(`\n${failures} self-test(s) failed - refusing to p
   // 5 Dec: logged on the 9 Dec read, after the end of 6 Dec = 40 (current + setup only).
   check("programme score: logged on time, then late", [r.n, Math.round(r.pct)], [2, 70]);
 }
+/* 10. Rows added during the month (v117). The layout is the December 2026 sheet: a Package column
+   before the names, ready-made empty rows inside the client block, totals and legend below. */
+{
+  const O = (r, cells) => { const f = []; f[r] = []; cells.forEach((c) => { f[r][c] = "o"; }); return f; };
+  const make = (put, at = 4) => {
+    const s = [
+      row([[3, "Tue"]]),
+      row([[0, "Committment %"], [1, "Package"], [2, "Clients"], ...days(3), [35, "PPS"], [37, "TA"], [38, "Projected Sessions"], [39, "Projection (AED)"]]),
+      row([[1, 24], [2, "Ann"], [35, 300], [36, 3], [37, 900], ...marks(3, [1, 3, 5])]),
+      row([[36, 0], [37, 0]]),
+      row([[36, 0], [37, 0]]),
+      row([[2, "Conducted Sessions / Day"], [36, 3], [37, 900], ...marks(3, [1, 3, 5])]),
+      row([[2, "Cancelled Sessions / Day"], [4, 1]]),
+      row([[2, "First Session"], [35, " BS "], [37, 16000]]),
+      row([[2, "Cover"]]),
+      row([]),
+    ];
+    if (put) put.forEach(([c, v]) => { s[at][c] = v; });
+    return s;
+  };
+  const read = (put, at, o) => { const r = parseCoachSheet(make(put, at), { cutoffDay: 24, rowsWin: true, ...o }); return r.error || [r.mtd.sessions, r.mtd.revenue, r.sessions, r.revenue, r.clients]; };
+  const two = marks(3, [2, 4]), both = [5, 1400, 5, 1400, 2];
+  check("added rows: the sheet as it was", read(), [3, 900, 3, 900, 1]);
+  check("added rows: a new client, the sheet total not following", read([[2, "Bea"], [35, 250], [36, 2], [37, 500], ...two]), both);
+  check("added rows: a new client, no session count on the row", read([[2, "Bea"], [35, 250], [36, null], [37, null], ...two]), both);
+  check("added rows: no name typed yet", read([[35, 250], [36, 2], [37, 500], ...two]), both);
+  check("added rows: the name typed in the Package column", parseCoachSheet(make([[1, "Bea"], [35, 250], ...two]), {}).people.map((x) => x.n), ["Ann", "Bea"]);
+  check("added rows: named 'Bea - Assessment'", read([[2, "Bea - Assessment"], [35, 250], ...two]), both);
+  check("added rows: named 'Cover'", read([[2, "Cover"], [35, 250], ...two]), both);
+  check("added rows: covered client, a word for the price", read([[2, "Bea"], [35, "cover"], ...two]), [5, 900, 5, 900, 2]);
+  check("added rows: covered client, orange, no name and no price", read(two, 4, { fills: O(4, [4, 6]) }), [5, 900, 5, 900, 2]);
+  check("added rows: typed under the totals", read([[2, "Bea"], [35, 250], ...two], 9), both);
+  check("added rows: day cells formatted as dates", read([[2, "Bea"], [35, 250], [4, new Date(Date.UTC(1899, 11, 31))], [6, new Date(Date.UTC(1899, 11, 31))]]), both);
+  check("added rows: a salary line with marks is still not a client", read([[2, "Days in the week"], [35, "SGPTs"], [36, 2], ...two]), [3, 900, 3, 900, 1]);
+  const closed = parseCoachSheet(make([[2, "Bea"], [35, 250], [36, 2], [37, 500], ...two]), {});
+  check("added rows: a month closed before December 2026 keeps the sheet's total", [closed.sessions, closed.revenue], [3, 900]);
+}
 console.log("\nAll layout self-tests passed.");
