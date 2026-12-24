@@ -177,16 +177,6 @@ async function writeClients(assess, rt) {
   console.log(`Clients: ${model.kpi.total} clients, ${model.kpi.active} active - clients.enc.json written (no names, no IDs)`);
 }
 
-// [sessions per day, revenue per day] for one coach-month, from the client rows' day marks.
-function dayTotals(cl) {
-  const w = (ch) => (ch === "1" || ch === "x" ? 1 : ch === "h" ? 0.5 : ch >= "2" && ch <= "9" ? +ch : 0);
-  const s = [], r = [];
-  for (const row of cl) { const m = row[2] || ""; for (let i = 0; i < m.length; i++) { const x = w(m[i]); if (!x) continue; s[i] = (s[i] || 0) + x; r[i] = (r[i] || 0) + x * (row[1] || 0); } }
-  const n = Math.max(s.length, r.length);
-  for (let i = 0; i < n; i++) { s[i] = s[i] || 0; r[i] = Math.round((r[i] || 0) * 100) / 100; }
-  return [s, r];
-}
-
 async function rekey() {
   if (!OLD_PASS || OLD_PASS === PASS) return;
   for (const name of ["history.enc.json", "proj-lock.enc.json", "proj-override.enc.json", "prize-settings.enc.json", "prog-log.enc.json"]) {
@@ -353,9 +343,9 @@ async function main() {
       // projected AED (null: the sheet has no projection columns), revenue]. Names as the coach typed
       // them; this file is encrypted with the Performance passphrase like everything in it.
       if (r.people && r.people.length && t.p >= CL_FROM) bucket[coach].cl = r.people.map((x) => [x.n, x.p, x.m, x.k, x.pp ?? null, x.r ?? null]);
-      // dd: older months (from Jun 2024) keep only the team's sessions and revenue per day, no
-      // names, so the 10-day report on Finance and Overview can compare with earlier years.
-      else if (r.people && r.people.length && t.p >= "2024-06") bucket[coach].dd = dayTotals(r.people.map((x) => [x.n, x.p, x.m]));
+      // dd: the coach's sessions and revenue on each day (from Jun 2024), no names: the 10-day
+      // figures and every "to the same day" comparison are added up from these.
+      if (r.days && r.people.length && t.p >= "2024-06") bucket[coach].dd = r.days;
       // How many day cells carried each colour: printed below, so a coach's own shades can be checked.
       if (r.colours && t.p >= CL_FROM) { const cc = colourLog[coach] || (colourLog[coach] = {}); for (const [k, v] of Object.entries(r.colours)) {
         // "other" is itself a tally by fill colour; the rest are counts.
@@ -546,7 +536,7 @@ async function main() {
         const o = {}; for (const k of AUD_KEYS) if (v[k] !== undefined) o[k] = v[k];
         // Sessions and revenue per day of the month (no client names), so the comparisons "to the
         // same day" read the same as on Team Performance.
-        if (v.cl) o.dd = dayTotals(v.cl); else if (v.dd) o.dd = v.dd;
+        if (v.dd) o.dd = v.dd;
         (per[p] || (per[p] = {}))[c] = o;
       }
       const H = histPlain ? { HIST: histPlain.HIST || {}, SEED: histPlain.SEED || {} } : { HIST: {}, SEED: {} };

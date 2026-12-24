@@ -621,6 +621,7 @@ if (failures) { console.error(`\n${failures} self-test(s) failed - refusing to p
   check("added rows: typed under the totals", read([[2, "Bea"], [35, 250], ...two], 9), both);
   check("added rows: day cells formatted as dates", read([[2, "Bea"], [35, 250], [4, new Date(Date.UTC(1899, 11, 31))], [6, new Date(Date.UTC(1899, 11, 31))]]), both);
   check("added rows: a salary line with marks is still not a client", read([[2, "Days in the week"], [35, "SGPTs"], [36, 2], ...two]), [3, 900, 3, 900, 1]);
+  check("days as typed: a 1.5 and a lump on one day keep their size", (({ days, people }) => [days[0].slice(0, 6), days[1][5], people[1].m.slice(0, 6)])(parseCoachSheet(make([[2, "Bea"], [35, 200], [4, 1.5], [8, 17]]), {})), [[1, 1.5, 1, 0, 1, 17], 3400, ".x...x"]);
   const closed = parseCoachSheet(make([[2, "Bea"], [35, 250], [36, 2], [37, 500], ...two]), {});
   check("added rows: a month closed before December 2026 keeps the sheet's total", [closed.sessions, closed.revenue], [3, 900]);
 }

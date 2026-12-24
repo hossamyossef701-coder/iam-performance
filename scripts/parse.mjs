@@ -352,6 +352,10 @@ export function parseCoachSheet(arr, opts) {
   // "c" a C: the client trained with a covering coach while this coach was away (counts as no
   // session here; the programme score uses it to line up the logging that follows).
   const people = [];
+  // The coach's sessions and money on each day, exactly as typed. The marks in people round anything
+  // that is not a whole number up to 9 or a half (a 1.5-hour session, a 17 typed in one day) to
+  // "x", so totals per day are taken from here and always add up to the month.
+  const dayS = Array(31).fill(0), dayR = Array(31).fill(0);
   // k: the colour of each day's cell, one character per day ("." none or unknown): only when the
   // reader passed the fills (opts.fills, the same grid as arr).
   const fills = opts && opts.fills;
@@ -359,6 +363,7 @@ export function parseCoachSheet(arr, opts) {
   const markOf = (v) => (v == null || v < 0 ? "." : v === 0 ? "0" : v === 0.5 ? "h" : Number.isInteger(v) && v <= 9 ? String(v) : "x");
   for (const { r, row, name } of clientRows) {
     clients++;
+    for (const { c, d } of dayCols) { const v = dayNum(row[c]); if (v > 0 && d >= 1 && d <= 31) { dayS[d - 1] += v; dayR[d - 1] += v * (num(row[ppsCol]) || 0); } }
     let me = null;                           // this client's entry in people, filled in below
     if (dayCols.length) {
       const m = Array(31).fill(".");
@@ -564,7 +569,7 @@ export function parseCoachSheet(arr, opts) {
   }
 
   const salary = salaryLost(arr, opts && opts.errs);
-  return { sessions, revenue, cancelled, rate, clients, derived, dayCols: dayCols.length, dayRow: dayRowIdx, mtd, projection, people, colours, warnings, salary };
+  return { sessions, revenue, cancelled, rate, clients, derived, dayCols: dayCols.length, dayRow: dayRowIdx, mtd, projection, people, days: dayCols.length ? [dayS, dayR.map((v) => Math.round(v * 100) / 100)] : null, colours, warnings, salary };
 }
 
 /* Salary lost: the commission a coach would have earned had no session been cancelled without
