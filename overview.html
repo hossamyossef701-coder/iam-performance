@@ -135,6 +135,13 @@ body.v-fin #heat,body.v-ceo #heat{display:block;}
 .hm-foot{font-family:var(--f-mono);font-size:10.5px;color:var(--ink-faint);margin:6px 0 2px;}
 .td-pick{font-size:12px;padding:5px 9px;} .td-who{cursor:pointer;} .td-who td:first-child{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px;}
 .seg button:disabled{opacity:.35;cursor:default;}
+/* Average month per coach (Team Performance only), over the months picked in the panel. */
+#avgs{display:none;} body.v-full #avgs{display:block;}
+.av-pick{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:12px;color:var(--ink-soft);}
+.av-pick select{font-size:12px;padding:5px 9px;margin-left:5px;}
+.av-tbl{min-width:620px;} .av-tbl td.lead{color:var(--accent-2);font-weight:600;}
+.av-tbl tfoot tr+tr td{border-top:none;}
+@media(max-width:640px){.av-tbl{min-width:0;} .av-tbl th{white-space:normal;letter-spacing:.06em;vertical-align:bottom;} .av-tbl th,.av-tbl td{padding:10px 4px;} .av-tbl td{font-size:12.5px;} .av-tbl td:first-child{white-space:normal;}}
 /* projection: what each coach set at the start of the month, and how much of it is reached */
 .proj{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r);padding:14px 16px 10px;margin:16px 0;position:relative;overflow:hidden;}
 .proj::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:linear-gradient(180deg,var(--accent),var(--accent-2));}
@@ -421,6 +428,7 @@ body.notes .dnote{display:block;}
       <div class="ovp-note">Saved encrypted in the repository (proj-override.enc.json) with the main passphrase. The saved refresh token needs <b>Contents: read and write</b> as well as Actions.</div>
     </div>
   </details>
+  <div class="proj" id="avgs"></div>
   <div class="deep" id="deep"></div>
 
   <details class="coaches" id="coveragePanel">
@@ -500,14 +508,14 @@ function setPref(c,k,v){
   savePrefs();
 }
 try{ var sv=JSON.parse(localStorage.getItem(UI_KEY)||"{}");
-  ["compare","scope","basis","sort","span","from","pspan","dspan","tdm","tdk","hm"].forEach(function(k){ if(sv[k]) ui[k]=sv[k]; });
+  ["compare","scope","basis","sort","span","from","pspan","dspan","tdm","tdk","hm","avf","avt","avs","avd"].forEach(function(k){ if(sv[k]) ui[k]=sv[k]; });
   // The old rolling windows become the to-date ones: 3 months -> quarter to date, 6 -> half-year.
   ["span","pspan","dspan"].forEach(function(k){ if(ui[k]==="3") ui[k]="qtd"; if(ui[k]==="6") ui[k]="htd"; });
   // With or without the Fitness Director: one switch shared by every page.
   var shared=localStorage.getItem("iam:scope"); if(shared==="team"||shared==="all") ui.scope=shared;
   if(sv.dir) ui.dir=sv.dir;
 }catch(e){}
-function saveUi(){ try{ localStorage.setItem(UI_KEY,JSON.stringify({compare:ui.compare,scope:ui.scope,basis:ui.basis,sort:ui.sort,dir:ui.dir,span:ui.span,from:ui.from,pspan:ui.pspan,dspan:ui.dspan,tdm:ui.tdm,tdk:ui.tdk,hm:ui.hm})); localStorage.setItem("iam:scope",ui.scope); }catch(e){} }
+function saveUi(){ try{ localStorage.setItem(UI_KEY,JSON.stringify({compare:ui.compare,scope:ui.scope,basis:ui.basis,sort:ui.sort,dir:ui.dir,span:ui.span,from:ui.from,pspan:ui.pspan,dspan:ui.dspan,tdm:ui.tdm,tdk:ui.tdk,hm:ui.hm,avf:ui.avf,avt:ui.avt,avs:ui.avs,avd:ui.avd})); localStorage.setItem("iam:scope",ui.scope); }catch(e){} }
 function cfg(){ try{ return JSON.parse(localStorage.getItem(CFG_KEY)||"{}"); }catch(e){ return {}; } }
 function setStat(id,t,c){ var e=document.getElementById(id); if(e){ e.className="status "+(c||""); e.textContent=t; } }
 
@@ -1253,65 +1261,7 @@ function drawFreq(p,rows,id){
   host.innerHTML=s+"</svg>"; dHits(host,areas);
 }
 
-/* 2. Load: sessions this month against the coach's own best and recent average */
-function panelLoad(p){
-  if(isV(p)) return panelLoadRange(p);
-  var now=(p===currentPeriod()), md=lastDay(p), days=monthDays(p);
-  var rows=coachesIn(p).map(function(c){
-    var d=(DATA[p]||{})[c]; if(!d) return null;
-    var cur=now?(d.ms!=null&&md?d.ms/md*days:null):d.s;
-    var past=prevPeriods(p,12).map(function(q){ var x=(DATA[q]||{})[c]; return x&&x.s!=null?{q:q,s:x.s}:null; }).filter(Boolean);
-    if(cur==null||!past.length) return null;
-    var best=past.reduce(function(a,b){ return b.s>a.s?b:a; }), last3=past.slice(-3), avg3=last3.reduce(function(t,x){ return t+x.s; },0)/last3.length;
-    return {c:c, cur:cur, sofar:now?d.ms:null, best:best, avg3:avg3, n3:last3.length};
-  }).filter(Boolean).sort(ivan(function(a,b){ return b.cur/b.best.s-a.cur/a.best.s; },function(x){ return x.c; }));
-  if(!rows.length) return "";
-  setTimeout(function(){ drawLoad(rows,now,md,days); },0);
-  return dCard("Load","Sessions this month against what each coach has already shown they can do",now?"on pace for the month, from day "+md:"sessions",
-    '<div class="dcard-b"><div class="dleg"><span><i style="background:var(--accent)"></i>'+(now?"this month, on pace":"this month")+'</span><span><i style="background:var(--panel-3);outline:1px solid var(--line)"></i>best month in the 12 before</span><span><i style="background:var(--ink);width:3px"></i>average of the 3 months before</span></div>'+
-    '<div class="dchart" id="dLoad"></div><p class="dnote">A coach well under their own best month has room for more sessions with the clients they already have. '+
-    (now?"On pace = sessions so far ÷ "+md+" days × "+days+". ":"")+"Leave and holidays are not taken out: read a low month with that in mind.</p></div>");
-}
-// Over a stretch: the coach's average month in it (the month running on pace), against their
-// best month and their average in the twelve and three months before the stretch.
-function panelLoadRange(p){
-  var ms=rangeOf(p), first=p.split(":")[1], cur=currentPeriod();
-  var rows=coachesIn(p).map(function(c){
-    var vals=ms.map(function(q){ var d=(DATA[q]||{})[c]; if(!d) return null;
-      if(q===cur){ var md=lastDay(q); return d.ms!=null&&md?d.ms/md*monthDays(q):d.s; } return d.s; }).filter(function(v){ return v!=null; });
-    if(!vals.length) return null;
-    var avg=vals.reduce(function(t,v){ return t+v; },0)/vals.length;
-    var past=PERIODS.filter(function(q){ return q<first&&q>=prevP(first,12); }).map(function(q){ var x=(DATA[q]||{})[c]; return x&&x.s!=null?{q:q,s:x.s}:null; }).filter(Boolean);
-    if(!past.length) return null;
-    var best=past.reduce(function(a,b){ return b.s>a.s?b:a; }), last3=past.slice(-3), avg3=last3.reduce(function(t,x){ return t+x.s; },0)/last3.length;
-    return {c:c, cur:avg, sofar:null, best:best, avg3:avg3, n3:last3.length, months:vals.length};
-  }).filter(Boolean).sort(ivan(function(a,b){ return b.cur/b.best.s-a.cur/a.best.s; },function(x){ return x.c; }));
-  if(!rows.length) return "";
-  setTimeout(function(){ drawLoad(rows,false,null,null,true); },0);
-  return dCard("Load","Each coach's average month against what they have already shown they can do","sessions in an average month of "+label(p),
-    '<div class="dcard-b"><div class="dleg"><span><i style="background:var(--accent)"></i>average month in the stretch</span><span><i style="background:var(--panel-3);outline:1px solid var(--line)"></i>best month in the 12 before it</span><span><i style="background:var(--ink);width:3px"></i>average of the 3 months before it</span></div>'+
-    '<div class="dchart" id="dLoad"></div><p class="dnote">The month running counts on pace. Leave and holidays are not taken out.</p></div>');
-}
-function drawLoad(rows,now,md,days,range){
-  var host=document.getElementById("dLoad"); if(!host) return;
-  var W=Math.max(320,host.clientWidth||600), rh=32, H=rows.length*rh+6, L=W<600?76:100, R=W<600?120:150;
-  var mx=Math.max.apply(null,rows.map(function(r){ return Math.max(r.cur,r.best.s); }))*1.04;
-  var sx=function(v){ return (W-L-R)*v/mx; }, s='<svg viewBox="0 0 '+W+" "+H+'" role="img" aria-label="Sessions against best month">', areas=[];
-  rows.forEach(function(r,i){
-    var y0=i*rh+3, c=y0+rh/2, ratio=r.cur/r.best.s;
-    s+=dTxt(L-10,c+4,dEsc(r.c),{a:"end",s:12});
-    s+='<rect x="'+L+'" y="'+(c-10)+'" width="'+sx(r.best.s)+'" height="20" rx="4" fill="var(--panel-3)"/>';
-    s+='<rect x="'+L+'" y="'+(c-5)+'" width="'+sx(r.cur)+'" height="10" rx="3" fill="var(--accent)"/>';
-    s+='<rect x="'+(L+sx(r.avg3)-1)+'" y="'+(c-12)+'" width="2.5" height="24" rx="1" fill="var(--ink)"/>';
-    s+=dTxt(L+Math.max(sx(r.best.s),sx(r.cur))+10,c+4,Math.round(r.cur)+" of "+Math.round(r.best.s)+" · "+Math.round(ratio*100)+"%",{s:11.5,c:ratio<.75?"var(--down)":ratio>=.95?"var(--up)":"var(--ink)"});
-    areas.push({x:0,y:y0,w:W,h:rh,ax:L+sx(r.cur),ay:c-10,html:"<b>"+dEsc(r.c)+"</b>"+
-      (range?dRow("Average month in the stretch",Math.round(r.cur)+" ("+r.months+" months)"):now?dRow("So far, to day "+md,fmtSess(r.sofar))+dRow("On pace for the month",Math.round(r.cur)):dRow("This month",fmtSess(r.cur)))+
-      dRow("Best month: "+label(r.best.q),fmtSess(r.best.s))+dRow("Average of the "+r.n3+" months before",Math.round(r.avg3))});
-  });
-  host.innerHTML=s+"</svg>"; dHits(host,areas);
-}
-
-/* 3. Revenue per client */
+/* 2. Revenue per client */
 function panelRpc(p){
   var upto=lastDay(p), now=(p===currentPeriod()), V=isV(p), T={n:0,s:0,r:0,cm:0,cw:0};
   var rows=coachesIn(p).map(function(c){
@@ -1396,20 +1346,18 @@ var deepT; window.addEventListener("resize",function(){ clearTimeout(deepT); dee
 document.addEventListener("scroll",function(){ dHide(); },{passive:true});
 function renderDeep(p){
   var el=document.getElementById("deep"); if(!el) return;
-  if(!p){ el.innerHTML=""; return; }
-  // Team Performance keeps the load panel; the client panels live on the Clients page (load.html).
-  var load=PAGE==="load"?"":panelLoad(p);
-  var bar='<div class="dbar"><span class="k">'+(PAGE==="load"?"Training and value":"Load")+" \u00b7 "+label(p)+(rangeTo(p)===currentPeriod()?" so far":"")+"</span>"+panelSeg("segDeep",ui.dspan,true)+"</div>";
-  if(PAGE==="full"){ el.innerHTML=bar+load; return; }
+  // The client panels live on the Clients page (load.html); nothing of them shows here.
+  if(!p||PAGE!=="load"){ el.innerHTML=""; return; }
+  var bar='<div class="dbar"><span class="k">'+"Training and value \u00b7 "+label(p)+(rangeTo(p)===currentPeriod()?" so far":"")+"</span>"+panelSeg("segDeep",ui.dspan,true)+"</div>";
   if(!hasCl(p)){
     var oldest=prevP(currentPeriod(),12);
-    el.innerHTML=bar+load+dCard("Clients","Training frequency and revenue per client","",
+    el.innerHTML=bar+dCard("Clients","Training frequency and revenue per client","",
       '<div class="dempty">'+(p<oldest?"Each client's day-by-day row is kept for the last 13 months only, so these panels start at "+label(oldest)+".":
         "These panels need each client's day-by-day row, which the next refresh reads. Press Refresh now, or wait for the next scheduled read.")+"</div>");
     return;
   }
   el.innerHTML=bar+panelFreq(p)+panelRpc(p);
-  if(PAGE==="load") setTimeout(function(){ toParent({iamload:"h",h:document.documentElement.scrollHeight}); },0);
+  setTimeout(function(){ toParent({iamload:"h",h:document.documentElement.scrollHeight}); },0);
 }
 // Inside the Clients page: tell it how tall the panels are, and when there is nothing to show.
 function toParent(m){ try{ if(window.parent&&window.parent!==window) window.parent.postMessage(m,location.origin); }catch(e){} }
@@ -1572,6 +1520,50 @@ function renderHeat(){
   var sc=el.querySelector(".scroll"); if(sc.scrollWidth>sc.clientWidth){ var c=el.querySelector("td.run"); if(c) sc.scrollLeft=c.offsetLeft+c.offsetWidth-sc.clientWidth; }
 }
 
+/* ---------- the average month of each coach (Team Performance) ----------
+   Over any run of months, picked in the panel. A coach is averaged over the months they had
+   sessions in, so joining late or a month away does not pull the figure down; the Months column
+   says how many. The month still running counts to date, as the part of a month it is. */
+function avgMonths(){ var now=currentPeriod(); return PERIODS.filter(function(q){ return q>=TD_FROM&&q<=now; }); }
+// The window: what was picked, else the last 12 finished months.
+function avgWindow(ms){
+  var last=ms[ms.length-1], done=ms.filter(function(q){ return q<currentPeriod()||lastDay(q)>=monthDays(q); }), to=ms.indexOf(ui.avt)>=0?ui.avt:(done[done.length-1]||last);
+  var from=ms.indexOf(ui.avf)>=0?ui.avf:ms[Math.max(0,ms.indexOf(to)-11)];
+  return from<=to?[from,to]:[to,from];
+}
+function avgData(from,to){
+  var by={}, team={s:0,r:0,n:0}, all=0;
+  avgMonths().filter(function(q){ return q>=from&&q<=to; }).forEach(function(q){
+    var part=q===currentPeriod()?Math.min(1,(lastDay(q)||0)/monthDays(q)):1; if(!part) return;
+    team.n+=part;
+    coachesIn(q).forEach(function(c){
+      // To date for the month running, whatever the switch at the top says; a sheet with no
+      // day-by-day counts can only give its whole month.
+      var d=DATA[q][c], cut=q===currentPeriod()&&d.ms!=null, v=cut?d.ms:d.s, r=(cut?d.mr:d.r)||0; if(!v) return;
+      var o=by[c]||(by[c]={c:c,s:0,r:0,n:0}), w=cut?part:1; o.s+=v; o.r+=r; o.n+=w; all+=w; team.s+=v; team.r+=r;
+    });
+  });
+  var fin=function(o,n){ return {c:o.c,n:o.n,as:o.s/n,ar:o.r/n,rate:o.s?o.r/o.s:null}; };
+  return {rows:Object.keys(by).map(function(c){ return fin(by[c],by[c].n); }), team:team.n?fin(team,team.n):null, one:all?fin(team,all):null};
+}
+function renderAvg(){
+  var el=document.getElementById("avgs"); if(!el) return;
+  var ms=avgMonths(); if(PAGE!=="full"||!ms.length){ el.innerHTML=""; el.style.display="none"; return; }
+  el.style.display="";
+  var w=avgWindow(ms), A=avgData(w[0],w[1]), key=ui.avs||"ar", dir=ui.avd==="1"?1:-1;
+  A.rows.sort(ivan(function(a,b){ return key==="c"?-dir*a.c.localeCompare(b.c):dir*((a[key]||0)-(b[key]||0)); },function(x){ return x.c; }));
+  var pick=function(id,t,v){ return "<label>"+t+'<select id="'+id+'">'+ms.slice().reverse().map(function(q){ return '<option value="'+q+'"'+(q===v?" selected":"")+">"+label(q)+"</option>"; }).join("")+"</select></label>"; };
+  var mo=function(n){ return Math.abs(n-Math.round(n))<0.05?String(Math.round(n)):n.toFixed(1); };
+  var cells=function(o,lead){ return "<td"+(lead?' class="lead"':"")+">"+o.as.toFixed(1)+"</td><td"+(lead?' class="lead"':"")+">"+fmtInt(o.ar)+"</td><td>"+fmtRate(o.rate)+"</td>"; };
+  var h='<div class="proj-head"><span class="k">Average month per coach</span><span class="av-pick">'+pick("avFrom","From",w[0])+pick("avTo","To",w[1])+"</span></div>";
+  h+='<div class="scroll"><table class="td-tbl av-tbl"><thead><tr>'+[["c","Coach"],["as","Sessions a month"],["ar","Revenue AED a month"],["rate","Rate / session"],["n","Months worked"]].map(function(x){ return '<th data-k="'+x[0]+'"'+(x[0]===key?' class="on"':"")+">"+x[1]+(x[0]===key?(dir<0?" \u2193":" \u2191"):"")+"</th>"; }).join("")+"</tr></thead><tbody>";
+  h+=A.rows.map(function(o){ return "<tr"+(o.c===DIRECTOR?' class="me"':"")+"><td>"+dEsc(o.c)+"</td>"+cells(o,true)+"<td>"+mo(o.n)+"</td></tr>"; }).join("")+"</tbody>";
+  if(A.one) h+='<tfoot><tr><td>Average coach</td>'+cells(A.one)+"<td></td></tr><tr><td>Whole team</td>"+cells(A.team)+"<td>"+mo(A.team.n)+"</td></tr></tfoot>";
+  h+="</table></div>";
+  if(w[1]===currentPeriod()&&lastDay(w[1])<monthDays(w[1])) h+='<p class="hm-foot">'+label(w[1])+" counts to day "+lastDay(w[1])+", as part of a month.</p>";
+  el.innerHTML=h;
+}
+
 /* ---------- rendering ---------- */
 function renderTiles(p){
   var now=teamTotals(p,false), was=(ui.compare==="none")?null:teamTotals(p,true);
@@ -1633,7 +1625,7 @@ function render(){
     : ("Whole month \u00b7 includes bookings ahead");
 
   var list=coachesIn(p);
-  if(!list.length){ tbl.innerHTML=""; empty.style.display=""; renderTiles(p); renderProj(projKey(p)); renderTen(rangeTo(p)); renderDeep(keyFor(ui.dspan)); return; }
+  if(!list.length){ tbl.innerHTML=""; empty.style.display=""; renderTiles(p); renderProj(projKey(p)); renderTen(rangeTo(p)); renderAvg(); renderDeep(keyFor(ui.dspan)); return; }
   empty.style.display="none";
 
   var team=teamTotals(p,false);
@@ -1733,7 +1725,8 @@ function render(){
   renderProj(projKey(p));
   renderTen(rangeTo(p));
   renderOvPanel();
-  if(PAGE==="full"||PAGE==="load") renderDeep(keyFor(ui.dspan));
+  renderAvg();
+  if(PAGE==="load") renderDeep(keyFor(ui.dspan));
 }
 // How much of the team is carrying its equal share: how many coaches sit at or above 100%,
 // as a percentage of those with revenue this month.
@@ -2109,6 +2102,13 @@ unlock().then(function(){
     if(b||k||w){ saveUi(); renderTen(rangeTo(viewKey())); } });
   document.getElementById("tenday").addEventListener("change",function(e){ if(e.target.id==="selTdc"){ ui.tdc=e.target.value; renderTen(rangeTo(viewKey())); } });
   document.getElementById("heat").addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#segHm button"); if(b){ ui.hm=b.getAttribute("data-v"); saveUi(); renderHeat(); } });
+  document.getElementById("avgs").addEventListener("change",function(e){
+    var id=e.target.id, w=avgWindow(avgMonths()); if(id!=="avFrom"&&id!=="avTo") return;
+    // The other end follows when the two would cross.
+    if(id==="avFrom"){ ui.avf=e.target.value; ui.avt=w[1]<ui.avf?ui.avf:w[1]; } else { ui.avt=e.target.value; ui.avf=w[0]>ui.avt?ui.avt:w[0]; }
+    saveUi(); renderAvg(); });
+  document.getElementById("avgs").addEventListener("click",function(e){ var t=e.target.closest&&e.target.closest("th[data-k]"); if(!t) return; var k=t.getAttribute("data-k");
+    if(k===(ui.avs||"ar")) ui.avd=ui.avd==="1"?"-1":"1"; else { ui.avs=k; ui.avd="-1"; } saveUi(); renderAvg(); });
   document.getElementById("proj").addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#segProj button"); if(b){ ui.pspan=b.getAttribute("data-v"); saveUi(); renderProj(projKey(viewKey())); } });
   document.getElementById("deep").addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#segDeep button"); if(b){ ui.dspan=b.getAttribute("data-v"); saveUi(); renderDeep(keyFor(ui.dspan)); } });
   document.getElementById("selFrom").addEventListener("change",function(e){ ui.from=e.target.value; saveUi(); render(); });
