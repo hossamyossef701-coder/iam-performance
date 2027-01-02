@@ -8,7 +8,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import XLSX from "xlsx";
 import { fetchWorkbooks, fetchOneWorkbook, makeLogger } from "./fetch.mjs";
-import { parseCoachSheet, probeSheet, sheetNameToPeriod, coachFromFilename } from "./parse.mjs";
+import { parseCoachSheet, probeSheet, monthTabs, coachFromFilename } from "./parse.mjs";
 import { parseAssessments } from "./assess.mjs";
 import { encryptJSON, decryptJSON } from "./crypto.mjs";
 import { buildClientsModel } from "./clients-model.mjs";
@@ -64,7 +64,7 @@ const ORDER = (env.FETCH_STRATEGIES || "badger,od,odkey,spshares,zip,rest,browse
 
 if (!SHARE_URL || !PASS) { console.error("SHARE_URL and DATA_PASSPHRASE secrets must both be set."); process.exit(2); }
 const L = makeLogger(SHARE_URL);
-console.log("refresh build 2026-12-24 (new and covered clients)");  // proves which version the job is running
+console.log("refresh build 2027-01-01 (month tabs by any name)");  // proves which version the job is running
 
 // One typed character of difference, so "Shayla" finds "Shyla".
 function near(a, b) {
@@ -289,7 +289,12 @@ async function main() {
     let wb;
     try { wb = XLSX.read(f.buf, { type: "buffer", cellDates: true, cellStyles: true }); }
     catch { entry.errors.push("could not read this file as Excel"); continue; }
-    const targets = wb.SheetNames.map((n) => ({ n, p: sheetNameToPeriod(n) })).filter((x) => x.p && x.p >= LIVE_FROM && x.p <= now);
+    const named = monthTabs(wb.SheetNames);
+    const targets = named.tabs.filter((x) => x.p >= LIVE_FROM && x.p <= now);
+    // For the page: does the file have a tab for the month running, and which tabs look like a
+    // month but could not be used? (Names of tabs go to the encrypted file only, never the log.)
+    entry.hasNow = named.tabs.some((x) => x.p === now); if (named.odd.length) entry.odd = named.odd.slice(0, 5);
+    targets.filter((x) => x.fixed && x.p >= CL_FROM).forEach((x) => entry.warnings.push(`${x.p}: the tab's name is not written like the others, so the month was worked out from it and the tab before; rename it like "${new Date(x.p + "-15").toLocaleString("en-US", { month: "short", year: "numeric" })}"`));
     if (!targets.length) entry.errors.push(`no month sheet from ${LIVE_FROM} onward`);
     for (const t of targets) {
       // One tab that trips the reader is reported against that coach and month; it must never
@@ -376,6 +381,8 @@ async function main() {
   if (fromSub.length) L.log(`${fromSub.length} file(s) in subfolders contributed months: ${fromSub.map((r) => r.coach + " (" + r.months.length + ")").join(", ")}`);
   const dupes = report.filter((r) => r.ignoredDuplicate);
   if (dupes.length) L.log(`${dupes.length} subfolder file(s) ignored because that coach already has a file in the main folder: ${dupes.map((r) => r.coach).join(", ")}`);
+  const noTab = report.filter((r) => !r.folder && r.hasNow === false);
+  if (noTab.length) L.log(`No tab for ${now} yet: ${noTab.map((r) => r.coach).join(", ")}`);
   const okCount = report.filter((r) => r.months.length).length;
   L.log(`Parsed ${files.length} workbook(s): ${okCount} with data, ${report.filter((r) => r.errors.length).length} with problems, ${Object.keys(periods).length} month(s).`);
   if (!okCount) { console.error("No coach data could be parsed from any workbook - not overwriting live data."); process.exit(1); }

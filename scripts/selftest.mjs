@@ -2,7 +2,7 @@
 // FAMILY the parser must handle, written from scratch. If a change to the parser breaks one,
 // the job stops here rather than publishing figures nobody has checked.
 import { buildClientsModel } from "./clients-model.mjs";
-import { parseCoachSheet, sheetNameToPeriod, colourFamily, salaryLost } from "./parse.mjs";
+import { parseCoachSheet, monthTabs, sheetNameToPeriod, colourFamily, salaryLost } from "./parse.mjs";
 import { parseAssessments, monthToPeriod } from "./assess.mjs";
 import { buildOverview, convWithoutPackage } from "./join.mjs";
 import { guardProjections, addNewBusiness } from "./projection.mjs";
@@ -443,6 +443,14 @@ check("colours: families", ["FFE699", "FFFF00", "FFC000", "E06666", "FF0000", "F
   ["y", "y", "y", "r", "r", "r", "g", "g", "", "o", "o", "b", "p", "", ""]);
 
 /* 10. Month tab names. */
+{
+  const last = (...n) => monthTabs(["Weekly Schedule", "Jan 2026", "Nov 2026 ", "Dec 2026 ", ...n, "Assessment Report - 2026"]);
+  const p = (n) => last(n).tabs.slice(3).map((x) => x.p)[0] || null;
+  check("month tabs: January 2027 however it is typed", ["Jan 2027 ", "January 2027", "Jan-27", "Jan2027", "JAN. 2027", "2027 Jan", "01-2027", "Janurary 2027", "Jan", "Jan 2027 (2)", "January 2026", "Jan 26"].map(p), Array(12).fill("2027-01"));
+  check("month tabs: not a month", ["Dec 2026 (2)", "Sheet1", "March list", "weekly sched nov 2025", "2026", "Mar"].map(p), Array(6).fill(null));
+  check("month tabs: an unused copy is named on the page", last("Dec 2026 (2)").odd, ["Dec 2026 (2)"]);
+  check("month tabs: newest first is left alone", monthTabs(["Feb 2026", "Jan 2026", "Dec 2025"]).tabs.map((x) => x.p), ["2026-02", "2026-01", "2025-12"]);
+}
 check("sheet names", ["Oct 2026", "Sept 2026", "October 2026", " October 2022", "Assessment Report - 2026"].map(sheetNameToPeriod),
   ["2026-10", "2026-09", "2026-10", "2022-10", null]);
 

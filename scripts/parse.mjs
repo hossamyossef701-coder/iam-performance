@@ -23,6 +23,46 @@ export function sheetNameToPeriod(name) {
   return mo ? `${m[2]}-${String(mo).padStart(2, "0")}` : null;
 }
 
+const MONTH_FULL = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+const periodAdd = (p, n) => { const [y, m] = p.split("-").map(Number), t = y * 12 + m - 1 + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`; };
+// A month typed another way: "Jan-27", "Jan2027", "2027 January", "01/2027", "Janurary 2027", "Jan",
+// or a copied tab, "Jan 2027 (2)". { m, y, copy }, y null when no year is typed; null when it is no month.
+function looseMonth(name) {
+  const t = norm(name), copy = /\(\d+\)$/.test(t);
+  const s = t.replace(/\(\d+\)$/, "").replace(/[^a-z0-9]+/g, " ").replace(/([a-z])(\d)/g, "$1 $2").replace(/(\d)([a-z])/g, "$1 $2").trim();
+  const word = (w, typo) => 1 + MONTH_FULL.findIndex((f) => w.length >= 3 && (f.startsWith(w) || (w === "sept" && f === "september") || (typo && w.length >= 5 && w.slice(0, 3) === f.slice(0, 3) && Math.abs(w.length - f.length) <= 2)));
+  const year = (v) => (v.length === 2 ? 2000 + +v : +v), out = (m, y) => (m >= 1 && m <= 12 && (y == null || (y >= 2015 && y <= 2099)) ? { m, y, copy } : null);
+  let x;
+  if ((x = s.match(/^([a-z]+) (\d{4}|\d{2})$/))) return out(word(x[1], true), year(x[2]));
+  if ((x = s.match(/^(\d{4}) ([a-z]+)$/))) return out(word(x[2], true), +x[1]);
+  if ((x = s.match(/^(\d{1,2}) (\d{4})$/))) return out(+x[1], +x[2]);
+  if ((x = s.match(/^(\d{4}) (\d{1,2})$/))) return out(+x[2], +x[1]);
+  if ((x = s.match(/^([a-z]+)$/))) return out(word(x[1]), null);
+  return null;
+}
+// The month each tab of a coach's file holds: { tabs: [{ n, p, fixed }], odd: [names] }.
+// Tabs are added one after the other, so the tab before settles what the name leaves out or gets
+// wrong: "Jan" after Dec 2026 is Jan 2027, and so is "Jan 2026" there (the old year typed on the
+// first tab of a new one). odd: names with a month in them that could not be used, for the page.
+export function monthTabs(names) {
+  const exact = new Set(names.map(sheetNameToPeriod).filter(Boolean)), taken = new Set(exact), tabs = [], odd = [];
+  let prev = null;
+  for (const n of names) {
+    let p = sheetNameToPeriod(n), fixed = false;
+    const next = prev && periodAdd(prev, 1);
+    if (!p) {
+      const g = looseMonth(n);
+      if (g) p = g.y ? `${g.y}-${String(g.m).padStart(2, "0")}` : next && +next.slice(5) === g.m ? next : null;
+      if (p && !(prev && p < prev && periodAdd(p, 12) === next) && taken.has(p)) p = null;     // a second tab for a month already there
+      if (!p) { if (/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/.test(norm(n).replace(/\d+/g, " ")) && !/report|sched|data/.test(norm(n))) odd.push(String(n).trim()); continue; }
+      fixed = true;
+    }
+    if (prev && p < prev && periodAdd(p, 12) === next && !taken.has(next)) { p = next; fixed = true; }
+    taken.add(p); tabs.push({ n, p, fixed }); prev = p;
+  }
+  return { tabs, odd };
+}
+
 // Coach name = the text before the first "_" or "-" ("Faisal - I AM Performance sheet" -> "Faisal").
 export function coachFromFilename(filename) {
   const base = String(filename).replace(/\.(xlsx|xlsm|xls|csv)$/i, "");

@@ -139,7 +139,8 @@ body.v-fin #heat,body.v-ceo #heat{display:block;}
 #avgs{display:none;} body.v-full #avgs{display:block;}
 .av-pick{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:12px;color:var(--ink-soft);}
 .av-pick select{font-size:12px;padding:5px 9px;margin-left:5px;}
-.av-tbl{min-width:620px;} .av-tbl td.lead{color:var(--accent-2);font-weight:600;}
+.av-tbl{min-width:620px;border-collapse:separate;border-spacing:3px 2px;} .av-tbl td.g{font-weight:600;border-radius:6px;border-bottom:none;}
+.av-tbl tbody tr:hover td.g,.av-tbl tbody tr.me td.g{background:var(--g);} .av-tbl td.g{background:var(--g);}
 .av-tbl tfoot tr+tr td{border-top:none;}
 @media(max-width:640px){.av-tbl{min-width:0;} .av-tbl th{white-space:normal;letter-spacing:.06em;vertical-align:bottom;} .av-tbl th,.av-tbl td{padding:10px 4px;} .av-tbl td{font-size:12.5px;} .av-tbl td:first-child{white-space:normal;}}
 /* projection: what each coach set at the start of the month, and how much of it is reached */
@@ -1484,7 +1485,8 @@ function heatData(key){
     if(q===TD_FROM||!DATA[b]){ var f=teamTotals(q,false); if(f.n&&f[key]) out[q]={v:f[key],was:null,p:null}; return; }
     var t=teamTotals(q,false), w=teamTotals(b,false), day=toDate(q)?daysUsed(q):null, was=w[key];
     if(day){ was=0; coachesIn(b).forEach(function(c){ var sd=sameDayRows(b,c,day), m=DATA[b][c]; was+=sd?sd[key]:(m[key]||0)*Math.min(1,day/monthDays(b)); }); }
-    if(!t.n||!was) return;
+    if(!t.n) return;
+    if(!was){ out[q]={v:t[key],was:null,day:day,run:q===now,p:null}; return; }
     out[q]={v:t[key],was:was,day:day,run:q===now,p:(t[key]-was)/was*100};
   });
   return out;
@@ -1554,7 +1556,14 @@ function renderAvg(){
   A.rows.sort(ivan(function(a,b){ return key==="c"?-dir*a.c.localeCompare(b.c):dir*((a[key]||0)-(b[key]||0)); },function(x){ return x.c; }));
   var pick=function(id,t,v){ return "<label>"+t+'<select id="'+id+'">'+ms.slice().reverse().map(function(q){ return '<option value="'+q+'"'+(q===v?" selected":"")+">"+label(q)+"</option>"; }).join("")+"</select></label>"; };
   var mo=function(n){ return Math.abs(n-Math.round(n))<0.05?String(Math.round(n)):n.toFixed(1); };
-  var cells=function(o,lead){ return "<td"+(lead?' class="lead"':"")+">"+o.as.toFixed(1)+"</td><td"+(lead?' class="lead"':"")+">"+fmtInt(o.ar)+"</td><td>"+fmtRate(o.rate)+"</td>"; };
+  // Each column graded on its own: red at the lowest coach, amber at the average coach, green at the highest.
+  var grade=function(k,v){
+    var l=A.rows.map(function(o){ return o[k]; }).filter(function(x){ return x!=null; }), lo=Math.min.apply(null,l), hi=Math.max.apply(null,l), mid=A.one?A.one[k]:null;
+    if(v==null||mid==null||hi-lo<1e-9) return "";
+    var t=v>=mid?(hi>mid?0.5+0.5*(v-mid)/(hi-mid):0.5):(mid>lo?0.5*(v-lo)/(mid-lo):0.5);
+    return ' class="g" style="--g:hsla('+Math.round(t*135)+",62%,42%,"+(0.34+0.3*Math.abs(t-0.5)*2).toFixed(2)+')"';
+  };
+  var cells=function(o,lead){ var g=function(k){ return lead?grade(k,o[k]):""; }; return "<td"+g("as")+">"+o.as.toFixed(1)+"</td><td"+g("ar")+">"+fmtInt(o.ar)+"</td><td"+g("rate")+">"+fmtRate(o.rate)+"</td>"; };
   var h='<div class="proj-head"><span class="k">Average month per coach</span><span class="av-pick">'+pick("avFrom","From",w[0])+pick("avTo","To",w[1])+"</span></div>";
   h+='<div class="scroll"><table class="td-tbl av-tbl"><thead><tr>'+[["c","Coach"],["as","Sessions a month"],["ar","Revenue AED a month"],["rate","Rate / session"],["n","Months worked"]].map(function(x){ return '<th data-k="'+x[0]+'"'+(x[0]===key?' class="on"':"")+">"+x[1]+(x[0]===key?(dir<0?" \u2193":" \u2191"):"")+"</th>"; }).join("")+"</tr></thead><tbody>";
   h+=A.rows.map(function(o){ return "<tr"+(o.c===DIRECTOR?' class="me"':"")+"><td>"+dEsc(o.c)+"</td>"+cells(o,true)+"<td>"+mo(o.n)+"</td></tr>"; }).join("")+"</tbody>";
@@ -1613,6 +1622,19 @@ function rankMark(r,span){
   return '<span class="rk" style="background:linear-gradient(180deg,hsl('+h+',72%,56%),hsl('+h+',64%,36%));'+
          'box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 0 7px hsla('+h+',72%,46%,.4)"></span>';
 }
+// Why a month has no figures, coach by coach, from what the last refresh found in each file.
+function whyEmpty(p){
+  var h="No coach has figures for this month yet.", fs=((LIVE&&LIVE.files)||[]).filter(function(f){ return !f.folder&&!f.ignoredDuplicate; });
+  if(p!==currentPeriod()||LIVE.cutoffPeriod!==p||!fs.some(function(f){ return f.hasNow!=null; })) return h;
+  var has=function(k,f){ return (f[k]||[]).some(function(e){ return String(e).indexOf(p)===0; }); }, names=function(l){ return l.map(function(f){ return dEsc(f.coach); }).join(", "); };
+  var bad=fs.filter(function(f){ return has("errors",f); }), none=fs.filter(function(f){ return f.hasNow===false; }), nil=fs.filter(function(f){ return f.hasNow&&!has("errors",f); });
+  if(none.length) h+="<br>No "+label(p)+" tab in the file: "+names(none)+".";
+  if(nil.length) h+="<br>Tab found, no sessions in it: "+names(nil)+".";
+  if(bad.length) h+="<br>Tab found but not read, see Coverage: "+names(bad)+".";
+  var odd=none.filter(function(f){ return f.odd&&f.odd.length; });
+  if(odd.length) h+="<br>Tabs not understood: "+odd.map(function(f){ return dEsc(f.coach)+" ("+f.odd.map(dEsc).join(", ")+")"; }).join("; ")+".";
+  return h;
+}
 function render(){
   var p=viewKey(), tbl=document.getElementById("tbl"), empty=document.getElementById("empty");
   var isNow=(p===currentPeriod()), chip=document.getElementById("chipMtd");
@@ -1625,7 +1647,7 @@ function render(){
     : ("Whole month \u00b7 includes bookings ahead");
 
   var list=coachesIn(p);
-  if(!list.length){ tbl.innerHTML=""; empty.style.display=""; renderTiles(p); renderProj(projKey(p)); renderTen(rangeTo(p)); renderAvg(); renderDeep(keyFor(ui.dspan)); return; }
+  if(!list.length){ tbl.innerHTML=""; empty.style.display=""; empty.innerHTML=whyEmpty(p); renderTiles(p); renderProj(projKey(p)); renderTen(rangeTo(p)); renderAvg(); renderDeep(keyFor(ui.dspan)); return; }
   empty.style.display="none";
 
   var team=teamTotals(p,false);
@@ -1806,10 +1828,15 @@ function updateCoachSummary(){
   if(outOfEven.length) bits.push(outOfEven.length+" out of even share");
   document.getElementById("coachSummary").textContent="Coaches"+(bits.length?" \u00b7 "+bits.join(" \u00b7 "):"");
 }
+var shownNewest=null;
 function fillMonths(){
   var sel=document.getElementById("selMonth");
-  sel.innerHTML=PERIODS.slice().reverse().map(function(p){ return '<option value="'+p+'">'+label(p)+"</option>"; }).join("");
-  if(!ui.month||PERIODS.indexOf(ui.month)<0) ui.month=PERIODS[PERIODS.length-1]||null;
+  // The month running is always on the list, so an empty one can say why it is empty; the page
+  // opens on the newest month with figures, and moves on with it when a refresh brings a new one.
+  var now=currentPeriod(), newest=PERIODS[PERIODS.length-1]||null, list=PERIODS.indexOf(now)<0?PERIODS.concat(now).sort():PERIODS;
+  sel.innerHTML=list.slice().reverse().map(function(p){ return '<option value="'+p+'">'+label(p)+"</option>"; }).join("");
+  if(!ui.month||list.indexOf(ui.month)<0||(shownNewest&&ui.month===shownNewest&&newest>shownNewest)) ui.month=newest;
+  shownNewest=newest;
   sel.value=ui.month;
   var from=document.getElementById("selFrom");
   from.innerHTML=PERIODS.filter(function(q){ return q<ui.month; }).reverse().map(function(q){ return '<option value="'+q+'">from '+label(q)+"</option>"; }).join("");
